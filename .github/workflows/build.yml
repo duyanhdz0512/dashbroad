@@ -58,7 +58,7 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
-      - uses: android-actions/setup-android@v3
+      # ubuntu-latest already ships the Android SDK and NDK (ANDROID_HOME, ANDROID_NDK_LATEST_HOME).
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android
