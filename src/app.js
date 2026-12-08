@@ -29,7 +29,6 @@
     menuOpen: false,
     auth: { has_client: true, signed_in: true },
     autostart: false,
-    dark: window.matchMedia('(prefers-color-scheme: dark)').matches,
     noteState: '',
     tomb: {},             // deleted deadline id -> ISO time (for sync)
     sync: { at: 0, err: '' },
@@ -302,7 +301,7 @@
     if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
     renderAll();
   }
-  const colorOf = (cat) => (S.dark ? cat.colorDark : cat.color);
+  const colorOf = (cat) => cat.color;  // single light (beige) theme
   const dayEvs = (k) => S.idx.get(k) || [];
   let lastCurId = null, lastScrollKey = '';
 
@@ -550,7 +549,7 @@
     m.hidden = !S.menuOpen;
     if (!S.menuOpen) return;
     setHTML(m, `
-      ${S.mobile ? '' : `<button class="btn" data-act="autostart">${S.autostart ? '✓ ' : ''}Start with Windows</button>`}
+      ${S.mobile ? '' : `<button class="btn" data-act="autostart" role="switch" aria-checked="${S.autostart}">Start with Windows <span class="toggle${S.autostart ? ' on' : ''}"></span></button>`}
       <button class="btn" data-act="sync">Sync now${S.sync.at ? ` <span class="mute">· last ${C.fmtHM(new Date(S.sync.at))}</span>` : ''}</button>
       ${S.sync.err && !S.sync.err.startsWith('NETWORK') ? `<div class="red" style="font-size:12px">Sync: ${esc(S.sync.err.slice(0, 80))}</div>` : ''}
       <button class="btn" data-act="login">${S.auth.signed_in ? 'Reconnect Google Calendar' : 'Sign in to Google Calendar'}</button>
@@ -887,7 +886,6 @@
     if (ev.key === 'ArrowRight' && !ev.altKey) selectDay(C.dayKey(C.addDays(C.parseDay(S.selDay), 1)));
     if (ev.key === 'Escape') { S.menuOpen = false; $('setup').hidden = true; render(); }
   });
-  window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', (e) => { S.dark = e.matches; render(); });
 
   // ---------------------------------------------------------------- boot
   const t0 = performance.now();
