@@ -166,6 +166,23 @@ fn set_tray_tooltip(app: tauri::AppHandle, text: String) -> Result<(), String> {
     Ok(())
 }
 
+/// Global hotkey (config.json "hotkey", default Ctrl+Alt+D) → the frontend toggles the widget.
+#[cfg(desktop)]
+fn register_hotkey(app: &tauri::App) {
+    use tauri_plugin_global_shortcut::GlobalShortcutExt;
+    let combo = store::read_config()
+        .get("hotkey")
+        .and_then(|v| v.as_str())
+        .unwrap_or("Ctrl+Alt+D")
+        .to_string();
+    if combo.trim().is_empty() {
+        return;
+    }
+    if let Err(e) = app.global_shortcut().register(combo.as_str()) {
+        eprintln!("hotkey {combo}: {e}");
+    }
+}
+
 #[cfg(desktop)]
 fn build_tray(app: &tauri::App) -> tauri::Result<()> {
     use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
@@ -207,6 +224,16 @@ pub fn run() {
     let builder = builder
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_main(app)))
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_handler(|app, _shortcut, event| {
+                    if event.state() == tauri_plugin_global_shortcut::ShortcutState::Pressed {
+                        show_main(app);
+                        let _ = tauri::Emitter::emit(app, "hotkey", ());
+                    }
+                })
+                .build(),
+        )
         .plugin(tauri_plugin_autostart::init(
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
             Some(vec!["--autostart"]),
@@ -219,7 +246,7 @@ pub fn run() {
             #[cfg(desktop)]
             {
                 build_tray(_app)?;
-                window::start_peek_watcher(_app.handle().clone());
+                register_hotkey(_app);
             }
             #[cfg(mobile)]
             {
@@ -265,8 +292,7 @@ pub fn run() {
             update_install,
             app_version,
             hide_to_tray,
-            window::mini_hide,
-            window::mini_show,
+            window::mini_collapse,
             set_tray_tooltip,
         ])
         .run(tauri::generate_context!())

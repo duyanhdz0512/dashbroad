@@ -37,9 +37,7 @@ fn set_mode_desktop(window: WebviewWindow, mode: String, corner: Option<String>)
         place_corner(&window, corner.as_deref().unwrap_or("br"))?;
         // Clicks still work, but popping up never steals focus from what the user is typing in.
         let _ = window.set_focusable(false);
-        *CORNER.lock().unwrap() = corner.unwrap_or_else(|| "br".into());
     } else {
-        PEEK_WATCH.store(false, Ordering::SeqCst);
         let _ = window.set_focusable(true);
         window.set_always_on_top(false).map_err(e)?;
         window.set_decorations(true).map_err(e)?;
@@ -90,76 +88,41 @@ pub fn set_badge(window: WebviewWindow, rgba: Option<Vec<u8>>, size: u32) -> Res
 }
 
 // ---------------- mini widget auto-hide ----------------
-// The widget hides itself after a few seconds; a background thread watches the mouse and
-// brings it back when the cursor reaches the widget's screen corner (a "hot corner").
+// "Collapsed" = the widget shrinks to a thin tab on the screen edge next to its corner.
+// The screen edge is an easy target (the mouse stops there), and hovering the tab expands the widget.
 
 #[cfg(desktop)]
-use std::sync::atomic::{AtomicBool, Ordering};
+const TAB_W: f64 = 8.0;
 #[cfg(desktop)]
-use std::sync::Mutex;
-
-#[cfg(desktop)]
-static PEEK_WATCH: AtomicBool = AtomicBool::new(false);
-#[cfg(desktop)]
-static CORNER: Mutex<String> = Mutex::new(String::new());
-/// The cursor must leave the hot corner once after hiding, so a resting mouse does not make the widget flicker.
-#[cfg(desktop)]
-static ARMED: AtomicBool = AtomicBool::new(false);
-/// Hot-corner size in logical pixels.
-#[cfg(desktop)]
-const HOT: f64 = 28.0;
+const TAB_H: f64 = 90.0;
 
 #[tauri::command]
 #[allow(unused_variables)]
-pub fn mini_hide(window: WebviewWindow, corner: String) -> Result<(), String> {
+pub fn mini_collapse(window: WebviewWindow, collapsed: bool, corner: String) -> Result<(), String> {
     #[cfg(desktop)]
     {
-        *CORNER.lock().unwrap() = corner;
-        window.hide().map_err(|e| e.to_string())?;
-        ARMED.store(false, Ordering::SeqCst);
-        PEEK_WATCH.store(true, Ordering::SeqCst);
-    }
-    Ok(())
-}
-
-#[tauri::command]
-#[allow(unused_variables)]
-pub fn mini_show(window: WebviewWindow) -> Result<(), String> {
-    #[cfg(desktop)]
-    {
-        PEEK_WATCH.store(false, Ordering::SeqCst);
-        window.show().map_err(|e| e.to_string())?;
-    }
-    Ok(())
-}
-
-/// Called once from setup.
-#[cfg(desktop)]
-pub fn start_peek_watcher(app: tauri::AppHandle) {
-    use tauri::{Emitter, Manager};
-    std::thread::spawn(move || loop {
-        std::thread::sleep(std::time::Duration::from_millis(200));
-        if !PEEK_WATCH.load(Ordering::SeqCst) {
-            continue;
+        if !collapsed {
+            window.set_size(LogicalSize::new(MINI_W, MINI_H)).map_err(|e| e.to_string())?;
+            return place_corner(&window, &corner);
         }
-        let Some(w) = app.get_webview_window("main") else { continue };
-        let Ok(cur) = w.cursor_position() else { continue };
-        let mon = w.current_monitor().ok().flatten().or_else(|| w.primary_monitor().ok().flatten());
-        let Some(mon) = mon else { continue };
+        let mon = window
+            .current_monitor()
+            .map_err(|e| e.to_string())?
+            .or(window.primary_monitor().map_err(|e| e.to_string())?)
+            .ok_or("no monitor")?;
         let wa = mon.work_area();
-        let hot = HOT * mon.scale_factor();
-        let (l, t) = (wa.position.x as f64, wa.position.y as f64);
-        let (r, b) = (l + wa.size.width as f64, t + wa.size.height as f64);
-        let corner = CORNER.lock().unwrap().clone();
-        let in_x = if corner.ends_with('l') { cur.x >= l - 2.0 && cur.x <= l + hot } else { cur.x <= r + 2.0 && cur.x >= r - hot };
-        let in_y = if corner.starts_with('t') { cur.y >= t - 2.0 && cur.y <= t + hot } else { cur.y <= b + 2.0 && cur.y >= b - hot };
-        if !(in_x && in_y) {
-            ARMED.store(true, Ordering::SeqCst);
-            continue;
-        }
-        if ARMED.load(Ordering::SeqCst) && PEEK_WATCH.swap(false, Ordering::SeqCst) {
-            let _ = w.show();
-            let _ = app.emit("mini-peek", ());
-        }
-    });
+        let scale = mon.scale_factor();
+        let (tw, th) = ((TAB_W * scale).round() as i32, (TAB_H * scale).round() as i32);
+        let m = (MARGIN * scale).round() as i32;
+        let wh = (MINI_H * scale).round() as i32;
+        let (ax, ay) = (wa.position.x, wa.position.y);
+        let (aw, ah) = (wa.size.width as i32, wa.size.height as i32);
+        // Flush against the left/right screen edge, vertically centred on where the widget sits.
+        let x = if corner.ends_with('l') { ax } else { ax + aw - tw };
+        let wy = if corner.starts_with('t') { ay + m } else { ay + ah - wh - m };
+        let y = wy + (wh - th) / 2;
+        window.set_size(LogicalSize::new(TAB_W, TAB_H)).map_err(|e| e.to_string())?;
+        window.set_position(PhysicalPosition::new(x, y)).map_err(|e| e.to_string())?;
+    }
+    Ok(())
 }

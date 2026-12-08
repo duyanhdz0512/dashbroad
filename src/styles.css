@@ -312,3 +312,9 @@ body.mobile #app { padding: max(12px, env(safe-area-inset-top)) 12px max(14px, e
 .confirm-card p { color: var(--mute); margin: 0 0 4px; white-space: pre-wrap; max-height: 200px; overflow-y: auto; text-align: left; }
 .confirm-actions { display: flex; gap: 10px; margin-top: 16px; }
 .confirm-actions .btn { flex: 1; height: var(--dv-h-control); }
+
+/* collapsed widget: a thin tab flush with the screen edge; hover to slide the widget back out */
+body.mini.collapsed #mini { padding: 0; border: 0; border-radius: 0; background: var(--dv-bg-raised); -webkit-app-region: no-drag; app-region: no-drag; }
+#mini .peek { position: relative; width: 100%; height: 100%; display: flex; align-items: flex-end; cursor: pointer; }
+#mini .peek i { display: block; width: 100%; height: 100%; transition: height 0.6s; }
+body.mini.collapsed #mini.alert { background: var(--amber); }

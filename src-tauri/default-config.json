@@ -1,6 +1,7 @@
 {
-  "_help": "Edit this file to change categories or calendars. Restart the app after editing. 'emoji' is matched against the start of the event title. 'needsLocation': true/false restricts the match by whether the event has a location. 'progress': false excludes the category from progress and done buttons.",
+  "_help": "Edit this file to change categories or calendars. Restart the app after editing. 'emoji' is matched against the start of the event title. 'needsLocation': true/false restricts the match by whether the event has a location. 'progress': false excludes the category from progress and done buttons. 'hotkey' toggles the mini widget from anywhere (empty string = off).",
   "calendars": ["primary"],
+  "hotkey": "Ctrl+Alt+D",
   "categories": [
     { "emoji": "🎓", "needsLocation": true,  "name": "Class",      "color": "#3B7DBF" },
     { "emoji": "🎓", "needsLocation": false, "name": "Coursework", "color": "#7FA3CC" },

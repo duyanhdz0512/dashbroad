@@ -662,6 +662,16 @@
   function renderMini() {
     const n = now(), tk = todayKey(), evs = dayEvs(tk);
     const { cur, next } = C.nowInfo(evs, n);
+    document.body.classList.toggle('collapsed', S.miniHidden);
+    if (S.miniHidden) {
+      const up0 = timesUp(evs, n);
+      if (up0 && up0.id !== lastUpId) { lastUpId = up0.id; setTimeout(() => peekMini(10000), 0); }
+      const m = $('mini');
+      m.classList.toggle('alert', !!up0);
+      setHTML(m, `<div class="peek" title="Daily Dashboard"><i id="miniTab" style="background:${esc(cur ? colorOf(cur.cat) : 'var(--now)')}"></i></div>`);
+      lastCurId = cur ? cur.id : null;
+      return;
+    }
     const dl = nextDeadline(tk);
     let right;
     if (dl) {
@@ -672,7 +682,7 @@
       right = `<span class="right">Today ${C.fmtHours(st.done)} / ${C.fmtHours(st.plan)}</span>`;
     }
     const up = timesUp(evs, n);
-    if (up && up.id !== lastUpId) { lastUpId = up.id; if (S.miniHidden) setTimeout(() => peekMini(10000), 0); }
+    if (up) lastUpId = up.id;
     const color = cur ? colorOf(cur.cat) : 'var(--now)';
     let l5;
     if (up) {
@@ -701,6 +711,7 @@
     if (mode === 'mini') commitNote();
     S.mode = mode; LS.setItem('dash-mode', mode);
     S.miniHidden = false; clearTimeout(hideTimer);
+    document.body.classList.remove('collapsed');
     renderNow();
     try { await B.setMode(mode, S.corner); } catch (e) { setStatus('Window: ' + e, true); }
     if (mode === 'normal') { lastScrollKey = ''; renderNow(); }
@@ -708,27 +719,36 @@
   }
 
   // ---------------------------------------------------------------- widget auto-hide
-  // Widget shows, then hides itself after S.autoHide seconds unless the mouse is on it.
-  // It comes back when the mouse reaches its screen corner (watched in Rust), on a tray click,
-  // or by itself for reminders and "Time's up".
-  let hideTimer = 0, miniHover = false;
+  // The widget collapses after S.autoHide seconds (unless the mouse is on it) into a thin tab on the
+  // screen edge. Pushing the mouse against that edge (hovering the tab) slides it back out — no click.
+  // Reminders, "Time's up", the tray icon and the global hotkey also bring it back.
+  let hideTimer = 0, dwellTimer = 0, miniHover = false;
   function scheduleMiniHide(extraMs) {
     clearTimeout(hideTimer);
-    if (S.mode !== 'mini' || !S.autoHide || miniHover) return;
+    if (S.mode !== 'mini' || !S.autoHide || miniHover || S.miniHidden) return;
     hideTimer = setTimeout(() => {
       if (S.mode !== 'mini' || miniHover) return;
-      S.miniHidden = true;
-      B.miniHide(S.corner).catch(() => {});
+      collapseMini();
     }, S.autoHide * 1000 + (extraMs || 0));
+  }
+  function collapseMini() {
+    clearTimeout(hideTimer);
+    S.miniHidden = true;
+    renderNow();
+    B.miniCollapse(true, S.corner).catch(() => {});
   }
   function peekMini(extraMs) {
     if (S.mode !== 'mini') return;
-    if (S.miniHidden) { S.miniHidden = false; B.miniShow().catch(() => {}); }
+    if (S.miniHidden) { S.miniHidden = false; B.miniCollapse(false, S.corner).catch(() => {}); }
     renderNow();
     scheduleMiniHide(extraMs);
   }
-  $('mini').addEventListener('mouseenter', () => { miniHover = true; clearTimeout(hideTimer); });
-  $('mini').addEventListener('mouseleave', () => { miniHover = false; scheduleMiniHide(); });
+  $('mini').addEventListener('mouseenter', () => {
+    miniHover = true; clearTimeout(hideTimer);
+    // Short dwell so brushing past the screen edge does not pop it open.
+    if (S.miniHidden) dwellTimer = setTimeout(() => { if (miniHover) peekMini(); }, 150);
+  });
+  $('mini').addEventListener('mouseleave', () => { miniHover = false; clearTimeout(dwellTimer); scheduleMiniHide(); });
 
   // ---------------------------------------------------------------- per-second tick (text only)
   let lastMinute = -1, lastSig = '';
@@ -758,6 +778,7 @@
       const meta = $('miniMeta');
       if (meta) meta.textContent = cur ? `${cur.cat.name} · ${cdText} left (until ${C.fmtHM(cur.end)})` : next ? `Free · ${cdText} until next` : 'Nothing left today';
       const bar = $('miniBar'); if (bar) bar.style.width = (cur ? p : 0).toFixed(1) + '%';
+      const tab = $('miniTab'); if (tab) tab.style.height = (cur ? 100 - p : 100).toFixed(1) + '%';
       const mi = $('miniIn'); if (mi && next) mi.textContent = 'in ' + C.fmtDur(Math.ceil((next.start - n) / 60000));
       return;
     }
@@ -984,8 +1005,12 @@
   if (S.mode === 'mini') B.setMode('mini', S.corner).then(() => scheduleMiniHide()).catch(() => {});
   if (B.on) {
     B.on('minimize-requested', () => setMode('mini'));      // minimise button → widget, which then hides itself
-    B.on('mini-peek', () => { S.miniHidden = false; renderNow(); scheduleMiniHide(); });  // mouse hit the hot corner
-    B.on('tray-click', () => { if (S.mode === 'mini') { S.miniHidden = false; renderNow(); scheduleMiniHide(); } });
+    B.on('tray-click', () => { if (S.mode === 'mini') peekMini(); });
+    B.on('hotkey', () => {                                       // global hotkey: toggle the widget
+      if (S.mode !== 'mini') setMode('mini');
+      else if (S.miniHidden) peekMini();
+      else collapseMini();
+    });
     B.on('tray-open', () => { if (S.mode === 'mini') setMode('normal'); });
   }
 
