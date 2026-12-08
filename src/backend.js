@@ -30,6 +30,8 @@
       updateCheck: () => inv('update_check'),
       updateInstall: () => inv('update_install'),
       appVersion: () => inv('app_version'),
+      hideToTray: () => inv('hide_to_tray'),
+      setTrayTooltip: (text) => inv('set_tray_tooltip', { text }),
     };
     return;
   }
@@ -118,5 +120,7 @@
     updateCheck: async () => (new URLSearchParams(location.search).get('update') ? { version: '9.9.9', notes: 'Sample notes' } : null),
     updateInstall: async () => { root.MOCK_UPDATED = true; },
     appVersion: async () => '0.0.0-preview',
+    hideToTray: async () => { root.MOCK_HIDDEN = (root.MOCK_HIDDEN || 0) + 1; },
+    setTrayTooltip: async (t) => { root.MOCK_TOOLTIP = t; },
   };
 })(window);

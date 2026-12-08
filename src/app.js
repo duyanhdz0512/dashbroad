@@ -18,6 +18,7 @@
     weekMon: C.mondayOf(new Date()),
     tab: LS.getItem('dash-tab') || 'missed',
     mode: LS.getItem('dash-mode') || 'normal',
+    widget: LS.getItem('dash-widget') === '1',   // opt-in: always-on-top mini widget instead of hiding to tray
     corner: LS.getItem('dash-corner') || 'br',
     reminders: LS.getItem('dash-rem') === '1',
     status: { text: '', err: false, action: '' },
@@ -373,6 +374,9 @@
         `<div class="bar"><i style="width:${C.pct(st.done, st.plan)}%"></i></div></button>`;
     }
     setHTML($('days'), h);
+    const mb = $('miniBtn');
+    mb.textContent = S.widget ? 'Mini mode' : 'Hide';
+    mb.title = S.widget ? 'Small always-on-top widget' : 'Hide to the system tray (click the tray icon to open again)';
     const rb = $('remBtn');
     rb.textContent = S.reminders ? 'Reminders on' : 'Turn on reminders';
     rb.classList.toggle('on', S.reminders);
@@ -593,6 +597,7 @@
       <button class="btn" data-act="login">${S.auth.signed_in ? 'Reconnect Google Calendar' : 'Sign in to Google Calendar'}</button>
       ${S.auth.signed_in ? '<button class="btn" data-act="logout">Sign out</button>' : ''}
       <button class="btn" data-act="setup">Google client setup…</button>
+      ${S.mobile ? '' : `<button class="btn" data-act="widget" role="switch" aria-checked="${S.widget}">Mini widget instead of hiding <span class="toggle${S.widget ? ' on' : ''}"></span></button>`}
       ${S.mobile ? '' : '<button class="btn" data-act="folder">Open data folder (config.json)</button>'}
       ${S.mobile ? '' : `<button class="btn" data-act="update-check">Check for updates${S.version ? ` <span class="mute">· v${esc(S.version)}</span>` : ''}</button>`}
       ${B.mock ? '<div class="mute" style="font-size:12px">Preview mode: sample data</div>' : ''}`);
@@ -777,6 +782,7 @@
     const count = dayEvs(todayKey()).filter((e) => e.cat.progress && !statusOf(e) && e.end > n).length;
     if (count === lastBadge) return;
     lastBadge = count;
+    B.setTrayTooltip(count ? `Daily Dashboard · ${count} block${count > 1 ? 's' : ''} left today` : 'Daily Dashboard').catch(() => {});
     if (!count) { B.setBadge(null, 32).catch(() => {}); return; }
     const cv = $('badgeCanvas'), g = cv.getContext('2d');
     g.clearRect(0, 0, 32, 32);
@@ -829,7 +835,20 @@
       if (S.reminders) B.notify('Reminders on', 'You will be notified 5 minutes before each block.').catch((e) => setStatus('Notifications: ' + e, true));
       render();
     },
-    mini: () => { if (!S.mobile) setMode('mini'); },
+    mini: () => {
+      if (S.mobile) return;
+      if (S.widget) { setMode('mini'); return; }
+      commitNote();
+      B.hideToTray().catch(() => {});
+      if (!LS.getItem('dash-tray-hint')) {
+        LS.setItem('dash-tray-hint', '1');
+        B.notify('Daily Dashboard is still running', 'Reminders keep working. Click the tray icon to open it again.').catch(() => {});
+      }
+    },
+    widget: () => {
+      S.widget = !S.widget; LS.setItem('dash-widget', S.widget ? '1' : '0');
+      render();
+    },
     expand: () => setMode('normal'),
     corner: async () => {
       const order = ['br', 'bl', 'tl', 'tr'];
@@ -938,6 +957,7 @@
   // ---------------------------------------------------------------- boot
   const t0 = performance.now();
   loadCache();
+  if (S.mode === 'mini' && !S.widget) { S.mode = 'normal'; LS.setItem('dash-mode', 'normal'); }
   renderNow();
   window.__firstPaintMs = performance.now() - t0;
   startTicking();

@@ -12,6 +12,12 @@ Stack: Tauri 2 (desktop + Android), HTML/CSS/JS thuần (không framework, khôn
 2. Chạy file cài đặt. Bộ cài chưa ký số nên Windows SmartScreen sẽ cảnh báo: bấm **More info → Run anyway**.
 3. Lần đầu mở, app hiện hộp **Connect Google Calendar**. Làm theo mục dưới đây.
 
+## Ẩn xuống khay hệ thống (bản PC)
+
+Bấm **Hide** hoặc nút thu nhỏ (—) thì cửa sổ biến mất hẳn, không còn nút trên taskbar. App vẫn chạy dưới khay hệ thống (góc phải taskbar, có thể nằm trong mũi tên ^): nhắc giờ, đồng bộ vẫn chạy, rê chuột lên icon thấy số khối còn lại hôm nay. Bấm icon để mở lại. Chuột phải → **Quit** để thoát hẳn. Nút ✕ vẫn thoát app như thường.
+
+Widget nhỏ luôn nổi cũ vẫn còn: ⚙ → bật **Mini widget instead of hiding**, khi đó nút **Hide** đổi thành **Mini mode**.
+
 ## Tự cập nhật (bản PC)
 
 App tự kiểm tra bản mới 15 giây sau khi mở và mỗi 6 giờ (hoặc ⚙ → **Check for updates**). Khi có bản mới, nút **Update x.y.z** hiện cạnh dòng trạng thái, bấm vào để cài: app đóng, cài đè, rồi tự mở lại. Dấu tick, ghi chú, đăng nhập giữ nguyên.
