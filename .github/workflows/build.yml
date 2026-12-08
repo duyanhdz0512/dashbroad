@@ -66,14 +66,16 @@ jobs:
         with:
           workspaces: src-tauri
       - run: npm ci
+      - name: Locate NDK
+        run: |
+          NDK="${ANDROID_NDK_LATEST_HOME:-}"
+          if [ -z "$NDK" ] || [ ! -d "$NDK" ]; then NDK=$(ls -d "$ANDROID_HOME"/ndk/* | sort -V | tail -1); fi
+          echo "Using NDK at $NDK"
+          echo "NDK_HOME=$NDK" >> "$GITHUB_ENV"
       - name: Generate Android project
         run: npx tauri android init --ci
-        env:
-          NDK_HOME: ${{ env.ANDROID_NDK_LATEST_HOME }}
       - name: Build APK (arm64)
         run: npx tauri android build --apk --target aarch64 --ci
-        env:
-          NDK_HOME: ${{ env.ANDROID_NDK_LATEST_HOME }}
       - name: Sign APK
         env:
           KS_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
