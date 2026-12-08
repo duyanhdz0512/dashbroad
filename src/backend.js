@@ -27,6 +27,9 @@
       notifyPermission: () => inv('notify_permission'),
       drivePull: () => inv('drive_pull'),
       drivePush: (fileId, data) => inv('drive_push', { fileId, data }),
+      updateCheck: () => inv('update_check'),
+      updateInstall: () => inv('update_install'),
+      appVersion: () => inv('app_version'),
     };
     return;
   }
@@ -112,5 +115,8 @@
       return d ? [{ id: 'f1', data: JSON.parse(d) }] : [];
     },
     drivePush: async (id, data) => { localStorage.setItem('mock-drive', JSON.stringify(data)); return 'f1'; },
+    updateCheck: async () => (new URLSearchParams(location.search).get('update') ? { version: '9.9.9', notes: 'Sample notes' } : null),
+    updateInstall: async () => { root.MOCK_UPDATED = true; },
+    appVersion: async () => '0.0.0-preview',
   };
 })(window);

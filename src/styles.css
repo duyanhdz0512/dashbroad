@@ -249,8 +249,8 @@ input, textarea, select { user-select: text; }
 .chart-l span.today { color: var(--now); font-weight: 700; }
 
 /* ---------- setup modal ---------- */
-#setup { position: fixed; inset: 0; background: rgba(26,22,17,0.45); display: flex; align-items: center; justify-content: center; z-index: 50; }
-#setup[hidden] { display: none; }
+#setup, .overlay { position: fixed; inset: 0; background: rgba(26,22,17,0.45); display: flex; align-items: center; justify-content: center; z-index: 50; }
+#setup[hidden], .overlay[hidden] { display: none; }
 .setup-card { background: var(--pane); border-radius: var(--dv-radius); box-shadow: var(--dv-shadow-popover); padding: 24px; width: min(560px, 92vw); max-height: 90vh; overflow: auto; user-select: text; }
 .setup-card h2 { font-size: 20px; margin-bottom: 8px; text-align: center; }
 .setup-card ol { padding-left: 20px; color: var(--mute); }
@@ -260,7 +260,7 @@ input, textarea, select { user-select: text; }
 /* ---------- mini widget ---------- */
 #mini { display: none; }
 body.mini { background: var(--pane); }
-body.mini #app, body.mini #setup { display: none; }
+body.mini #app, body.mini #setup, body.mini #modal { display: none; }
 body.mini #mini {
   display: flex; flex-direction: column; justify-content: space-between;
   height: 100vh; padding: 8px 12px 9px; gap: 2px;
@@ -305,3 +305,10 @@ body.mobile #app { padding: max(12px, env(safe-area-inset-top)) 12px max(14px, e
   .scroll { padding: 6px 12px 14px; }
   .menu { right: auto; left: 0; }
 }
+
+/* confirm dialog (never native OS dialogs) */
+.confirm-card { background: var(--pane); border-radius: var(--dv-radius); box-shadow: var(--dv-shadow-popover); padding: 22px; width: min(420px, 92vw); text-align: center; }
+.confirm-card h2 { font-size: 18px; margin-bottom: 6px; }
+.confirm-card p { color: var(--mute); margin: 0 0 4px; white-space: pre-wrap; max-height: 200px; overflow-y: auto; text-align: left; }
+.confirm-actions { display: flex; gap: 10px; margin-top: 16px; }
+.confirm-actions .btn { flex: 1; height: var(--dv-h-control); }

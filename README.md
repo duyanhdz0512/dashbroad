@@ -8,9 +8,18 @@ Stack: Tauri 2 (desktop + Android), HTML/CSS/JS thuần (không framework, khôn
 
 ## Cài đặt
 
-1. Vào tab **Actions** của repo, mở lần chạy `build` mới nhất trên nhánh `main`, tải artifact `DailyDashboard-windows`.
-2. Chạy file `Daily Dashboard_x.y.z_x64-setup.exe`. Bộ cài chưa ký số nên Windows SmartScreen sẽ cảnh báo: bấm **More info → Run anyway**.
+1. Vào trang **Releases** của repo, tải `DailyDashboard_x.y.z_x64-setup.exe` ở bản mới nhất. (Bản thử nghiệm chưa phát hành: tab **Actions** → lần chạy `build` mới nhất → artifact `DailyDashboard-windows`.)
+2. Chạy file cài đặt. Bộ cài chưa ký số nên Windows SmartScreen sẽ cảnh báo: bấm **More info → Run anyway**.
 3. Lần đầu mở, app hiện hộp **Connect Google Calendar**. Làm theo mục dưới đây.
+
+## Tự cập nhật (bản PC)
+
+App tự kiểm tra bản mới 15 giây sau khi mở và mỗi 6 giờ (hoặc ⚙ → **Check for updates**). Khi có bản mới, nút **Update x.y.z** hiện cạnh dòng trạng thái, bấm vào để cài: app đóng, cài đè, rồi tự mở lại. Dấu tick, ghi chú, đăng nhập giữ nguyên.
+
+- Bản cập nhật được **ký số**: app chỉ cài file có chữ ký khớp khoá công khai trong `src-tauri/tauri.conf.json`. Khoá bí mật nằm trong secret `TAURI_SIGNING_PRIVATE_KEY` của repo, không có trong code. Mất khoá này thì các bản đã cài không tự cập nhật được nữa (phải cài tay một lần với khoá mới).
+- Cần repo ở chế độ **public** để app tải được file mà không phải nhúng token.
+- **Phát hành bản mới:** tab **Actions** → workflow `release` → **Run workflow**, nhập số phiên bản cao hơn bản trước (ví dụ `0.2.0`) và ghi chú thay đổi. Workflow build bản Windows có chữ ký, tạo `latest.json`, build APK và đưa tất cả lên trang Releases.
+- Android chưa tự cập nhật: tải APK mới ở trang Releases và cài đè.
 
 ## Tạo Google OAuth client (làm một lần, chỉ bạn làm được)
 

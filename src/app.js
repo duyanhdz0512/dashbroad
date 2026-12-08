@@ -33,6 +33,8 @@
     tomb: {},             // deleted deadline id -> ISO time (for sync)
     sync: { at: 0, err: '' },
     mobile: false,
+    update: null,         // { version, notes } when a newer release exists (desktop)
+    version: '',
   };
   const now = () => new Date();
   const todayKey = () => C.dayKey(now());
@@ -286,7 +288,43 @@
     if (!el) return;
     el.textContent = text;
     el.className = 'status' + (err ? ' err' : '');
-    setHTML($('statusAction'), action === 'reconnect' ? '<button class="btn small primary" data-act="login">Reconnect</button>' : '');
+    renderStatusAction();
+  }
+
+  function renderStatusAction() {
+    let h = '';
+    if (S.status.action === 'reconnect') h = '<button class="btn small primary" data-act="login">Reconnect</button>';
+    else if (S.update) h = `<button class="btn small primary" data-act="update" title="A new version is ready">Update ${esc(S.update.version)}</button>`;
+    setHTML($('statusAction'), h);
+  }
+
+  // ---------------------------------------------------------------- auto-update (desktop)
+  async function checkUpdate() {
+    if (S.mobile) return;
+    try {
+      const u = await B.updateCheck();
+      S.update = u || null;
+      renderStatusAction();
+    } catch (_) { /* no release yet or offline: try again later */ }
+  }
+  function showUpdateDialog() {
+    const m = $('modal');
+    m.hidden = false;
+    m.innerHTML = `<div class="confirm-card" role="dialog" aria-modal="true">
+      <h2>Update to ${esc(S.update.version)}?</h2>
+      <p>${esc(S.update.notes || 'A new version of Daily Dashboard is available.')}</p>
+      <p class="mute" style="font-size:13px;text-align:center">The app closes, installs the update and opens again. Your ticks, notes and sign-in are kept.</p>
+      <div class="confirm-actions">
+        <button class="btn" data-act="modal-close">Later</button>
+        <button class="btn primary" data-act="update-install">Install &amp; restart</button>
+      </div></div>`;
+  }
+  async function installUpdate() {
+    $('modal').hidden = true;
+    commitNote();
+    await flush();
+    setStatus('Downloading update ' + S.update.version + '…');
+    try { await B.updateInstall(); } catch (e) { setStatus('Update failed: ' + String(e).slice(0, 80), true); }
   }
 
   // ---------------------------------------------------------------- render helpers
@@ -556,6 +594,7 @@
       ${S.auth.signed_in ? '<button class="btn" data-act="logout">Sign out</button>' : ''}
       <button class="btn" data-act="setup">Google client setup…</button>
       ${S.mobile ? '' : '<button class="btn" data-act="folder">Open data folder (config.json)</button>'}
+      ${S.mobile ? '' : `<button class="btn" data-act="update-check">Check for updates${S.version ? ` <span class="mute">· v${esc(S.version)}</span>` : ''}</button>`}
       ${B.mock ? '<div class="mute" style="font-size:12px">Preview mode: sample data</div>' : ''}`);
   }
   function showSetup() {
@@ -819,6 +858,15 @@
     },
     st: (el) => { const e = findEv(el.dataset.day, el.dataset.id); if (e) setEvStatus(e, el.dataset.v, true); },
     mk: (el) => { const e = findEv(el.dataset.day, el.dataset.id); if (e) setEvStatus(e, el.dataset.v, false); },
+    update: () => { if (S.update) showUpdateDialog(); },
+    'update-install': () => installUpdate(),
+    'update-check': async () => {
+      S.menuOpen = false; render();
+      setStatus('Checking for updates…');
+      await checkUpdate();
+      setStatus(S.update ? 'Update ' + S.update.version + ' available' : 'Daily Dashboard is up to date');
+    },
+    'modal-close': () => { $('modal').hidden = true; },
     'missed-all': () => { S.missedAll = !S.missedAll; renderNow(); },
     'dl-showdone': () => { S.showDone = !S.showDone; renderNow(); },
     'dl-done': (el) => {
@@ -884,7 +932,7 @@
     if (ev.target.matches && ev.target.matches('input,textarea,select')) return;
     if (ev.key === 'ArrowLeft' && !ev.altKey) selectDay(C.dayKey(C.addDays(C.parseDay(S.selDay), -1)));
     if (ev.key === 'ArrowRight' && !ev.altKey) selectDay(C.dayKey(C.addDays(C.parseDay(S.selDay), 1)));
-    if (ev.key === 'Escape') { S.menuOpen = false; $('setup').hidden = true; render(); }
+    if (ev.key === 'Escape') { S.menuOpen = false; $('setup').hidden = true; $('modal').hidden = true; render(); }
   });
 
   // ---------------------------------------------------------------- boot
@@ -909,6 +957,11 @@
     else await refreshDue(false).then(() => { if (!S.status.err) setStatus(okStatus()); });
     syncNow();
     setInterval(syncNow, 3 * 60000);
+    if (!S.mobile) {
+      B.appVersion().then((v) => { S.version = v; }).catch(() => {});
+      setTimeout(checkUpdate, 15000);
+      setInterval(checkUpdate, 6 * 3600000);
+    }
     // Enable start-with-Windows once, on first run.
     if (!S.mobile && !LS.getItem('dash-autostart-init')) {
       LS.setItem('dash-autostart-init', '1');

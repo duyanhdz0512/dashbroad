@@ -83,6 +83,47 @@ fn autostart_set(app: tauri::AppHandle, enabled: bool) -> Result<bool, String> {
     Ok(false)
 }
 
+#[derive(serde::Serialize)]
+struct UpdateInfo {
+    version: String,
+    notes: Option<String>,
+}
+
+/// Looks for a newer signed release (latest.json on GitHub Releases). Desktop only.
+#[tauri::command]
+#[allow(unused_variables)]
+async fn update_check(app: tauri::AppHandle) -> Result<Option<UpdateInfo>, String> {
+    #[cfg(desktop)]
+    {
+        use tauri_plugin_updater::UpdaterExt;
+        let update = app.updater().map_err(|e| e.to_string())?.check().await.map_err(|e| e.to_string())?;
+        return Ok(update.map(|u| UpdateInfo { version: u.version.clone(), notes: u.body.clone() }));
+    }
+    #[cfg(mobile)]
+    Ok(None)
+}
+
+/// Downloads, verifies the signature, installs, then restarts the app.
+#[tauri::command]
+#[allow(unused_variables)]
+async fn update_install(app: tauri::AppHandle) -> Result<(), String> {
+    #[cfg(desktop)]
+    {
+        use tauri_plugin_updater::UpdaterExt;
+        let update = app.updater().map_err(|e| e.to_string())?.check().await.map_err(|e| e.to_string())?;
+        let Some(update) = update else { return Err("No update available".into()) };
+        update.download_and_install(|_, _| {}, || {}).await.map_err(|e| e.to_string())?;
+        app.restart();
+    }
+    #[cfg(mobile)]
+    Err("Not available on this device".into())
+}
+
+#[tauri::command]
+fn app_version(app: tauri::AppHandle) -> String {
+    app.package_info().version.to_string()
+}
+
 #[tauri::command]
 #[allow(unused_variables)]
 fn open_data_folder(app: tauri::AppHandle) -> Result<(), String> {
@@ -108,6 +149,7 @@ pub fn run() {
                 let _ = w.set_focus();
             }
         }))
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_autostart::init(
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
             Some(vec!["--autostart"]),
@@ -148,6 +190,9 @@ pub fn run() {
             autostart_get,
             autostart_set,
             open_data_folder,
+            update_check,
+            update_install,
+            app_version,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Daily Dashboard");

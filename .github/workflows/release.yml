@@ -1,0 +1,138 @@
+name: release
+
+# Publishes a GitHub Release with the Windows installer, the updater manifest
+# (latest.json, read by the app's auto-updater) and the Android APK.
+# Run it from the Actions tab ("Run workflow", enter e.g. 0.2.0) or push a tag v0.2.0.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version, e.g. 0.2.0 (must be higher than the last release)"
+        required: true
+      notes:
+        description: "What changed (shown in the update dialog)"
+        required: false
+        default: ""
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+env:
+  VERSION: ${{ inputs.version || github.ref_name }}
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - name: Check signing key
+        env:
+          KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          if [ -z "$KEY" ]; then
+            echo "::error::Secret TAURI_SIGNING_PRIVATE_KEY is missing (Settings > Secrets and variables > Actions). See README, section Auto-update."
+            exit 1
+          fi
+      - name: Set version
+        run: |
+          V="${VERSION#v}"
+          echo "V=$V" >> "$GITHUB_ENV"
+          node -e "
+            const fs=require('fs'); const v=process.argv[1];
+            if(!/^\d+\.\d+\.\d+$/.test(v)) { console.error('Version must look like 1.2.3, got '+v); process.exit(1); }
+            for (const f of ['src-tauri/tauri.conf.json','package.json']) { const j=JSON.parse(fs.readFileSync(f)); j.version=v; fs.writeFileSync(f, JSON.stringify(j,null,2)+'\n'); }
+            const c=fs.readFileSync('src-tauri/Cargo.toml','utf8').replace(/^version = \".*\"/m, 'version = \"'+v+'\"'); fs.writeFileSync('src-tauri/Cargo.toml', c);
+          " "$V"
+      - run: npm ci
+      - name: Build signed installer
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: npx tauri build --bundles nsis --config '{"bundle":{"createUpdaterArtifacts":true}}'
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NOTES: ${{ inputs.notes }}
+        run: |
+          mkdir out
+          EXE=$(ls src-tauri/target/release/bundle/nsis/*-setup.exe | head -1)
+          # No spaces in asset names: GitHub would rename them and break the URL in latest.json.
+          NAME="DailyDashboard_${V}_x64-setup.exe"
+          cp "$EXE" "out/$NAME"
+          SIG=$(cat "$EXE.sig")
+          URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/v${V}/${NAME}"
+          node -e "
+            const [v, notes, sig, url] = process.argv.slice(1);
+            const j = { version: v, notes: notes || ('Daily Dashboard ' + v), pub_date: new Date().toISOString(),
+                        platforms: { 'windows-x86_64': { signature: sig, url } } };
+            require('fs').writeFileSync('out/latest.json', JSON.stringify(j, null, 2));
+          " "$V" "$NOTES" "$SIG" "$URL"
+          gh release create "v${V}" out/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Daily Dashboard ${V}" --notes "${NOTES:-Daily Dashboard ${V}}"
+
+  android:
+    needs: windows
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - name: Set version
+        run: |
+          V="${VERSION#v}"
+          echo "V=$V" >> "$GITHUB_ENV"
+          node -e "const fs=require('fs'); const f='src-tauri/tauri.conf.json'; const j=JSON.parse(fs.readFileSync(f)); j.version=process.argv[1]; fs.writeFileSync(f, JSON.stringify(j,null,2));" "$V"
+      - run: npm ci
+      - name: Locate NDK
+        run: |
+          NDK="${ANDROID_NDK_LATEST_HOME:-}"
+          if [ -z "$NDK" ] || [ ! -d "$NDK" ]; then NDK=$(ls -d "$ANDROID_HOME"/ndk/* | sort -V | tail -1); fi
+          echo "NDK_HOME=$NDK" >> "$GITHUB_ENV"
+      - run: npx tauri android init --ci
+      - run: npx tauri android build --apk --target aarch64 --ci
+      - name: Sign APK and attach to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KS_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KS_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          APK=$(find src-tauri/gen/android -name '*-release-unsigned.apk' | head -1)
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          if [ -n "$KS_B64" ]; then
+            echo "$KS_B64" | base64 -d > ks.jks
+          else
+            echo "::warning::No ANDROID_KEYSTORE_BASE64 secret: signing with a throwaway key."
+            KS_PASS=android; KS_ALIAS=dd
+            keytool -genkeypair -keystore ks.jks -storepass "$KS_PASS" -keypass "$KS_PASS" -alias "$KS_ALIAS" \
+              -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Daily Dashboard"
+          fi
+          "$BT/zipalign" -f 4 "$APK" aligned.apk
+          OUT="DailyDashboard_${V}_android-arm64.apk"
+          "$BT/apksigner" sign --ks ks.jks --ks-pass "pass:$KS_PASS" --key-pass "pass:$KS_PASS" --ks-key-alias "$KS_ALIAS" --out "$OUT" aligned.apk
+          rm -f ks.jks
+          gh release upload "v${V}" "$OUT" --repo "$GITHUB_REPOSITORY"
