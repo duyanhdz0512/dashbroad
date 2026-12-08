@@ -15,7 +15,7 @@ Stack: Tauri 2 (desktop + Android), HTML/CSS/JS thuần (không framework, khôn
 ## Tạo Google OAuth client (làm một lần, chỉ bạn làm được)
 
 1. Vào https://console.cloud.google.com, tạo project mới (ví dụ `daily-dashboard`).
-2. **APIs & Services → Library**, tìm **Google Calendar API**, bấm **Enable**.
+2. **APIs & Services → Library**, bật (**Enable**) cả hai: **Google Calendar API** và **Google Drive API** (Drive dùng cho đồng bộ PC ↔ điện thoại).
 3. **APIs & Services → OAuth consent screen** (giao diện mới gọi là **Google Auth Platform**):
    - User type: **External**. Điền tên app, email hỗ trợ.
    - **Data access / Scopes**: thêm `https://www.googleapis.com/auth/calendar.readonly` và `https://www.googleapis.com/auth/drive.appdata`.

@@ -566,8 +566,8 @@
       <h2>Connect Google Calendar</h2>
       <p class="mute">Daily Dashboard reads your calendar with your own Google OAuth client (read-only). One-time setup:</p>
       <ol>
-        <li>Open <b>console.cloud.google.com</b>, create a project, enable <b>Google Calendar API</b>.</li>
-        <li>OAuth consent screen: External, add scope <code>calendar.readonly</code>, then <b>Publish app</b> (in Testing mode Google expires your sign-in every 7 days).</li>
+        <li>Open <b>console.cloud.google.com</b>, create a project, enable <b>Google Calendar API</b> and <b>Google Drive API</b>.</li>
+        <li>OAuth consent screen: External, add scopes <code>calendar.readonly</code> and <code>drive.appdata</code>, then <b>Publish app</b> (in Testing mode Google expires your sign-in every 7 days).</li>
         <li>Credentials → Create credentials → OAuth client ID → <b>Desktop app</b> → Download JSON.</li>
         <li>Choose that JSON file below, then Sign in.</li>
       </ol>
