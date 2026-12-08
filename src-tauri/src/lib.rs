@@ -1,16 +1,33 @@
 mod auth;
 mod calendar;
+mod drive;
 mod store;
 mod window;
 
+use std::path::PathBuf;
+use std::sync::OnceLock;
+#[cfg(desktop)]
 use tauri::Manager;
 
-/// Root folder for user data: %APPDATA%/DailyDashboard on Windows.
-pub fn data_root() -> std::path::PathBuf {
-    let base = dirs::config_dir().unwrap_or_else(|| std::env::temp_dir());
-    let dir = base.join("DailyDashboard");
+static DATA_ROOT: OnceLock<PathBuf> = OnceLock::new();
+
+/// Root folder for user data.
+/// Windows: %APPDATA%/DailyDashboard. Android: the app's private data dir.
+pub fn data_root() -> PathBuf {
+    let dir = DATA_ROOT
+        .get_or_init(|| {
+            dirs::config_dir()
+                .unwrap_or_else(std::env::temp_dir)
+                .join("DailyDashboard")
+        })
+        .clone();
     let _ = std::fs::create_dir_all(&dir);
     dir
+}
+
+#[tauri::command]
+fn platform() -> &'static str {
+    std::env::consts::OS
 }
 
 #[tauri::command]
@@ -24,32 +41,66 @@ fn notify(app: tauri::AppHandle, title: String, body: String) -> Result<(), Stri
         .map_err(|e| e.to_string())
 }
 
+/// Asks for notification permission (Android 13+ shows a prompt; desktop is always granted).
 #[tauri::command]
+fn notify_permission(app: tauri::AppHandle) -> Result<bool, String> {
+    use tauri_plugin_notification::{NotificationExt, PermissionState};
+    let n = app.notification();
+    let state = match n.permission_state().map_err(|e| e.to_string())? {
+        PermissionState::Granted => PermissionState::Granted,
+        _ => n.request_permission().map_err(|e| e.to_string())?,
+    };
+    Ok(state == PermissionState::Granted)
+}
+
+#[tauri::command]
+#[allow(unused_variables)]
 fn autostart_get(app: tauri::AppHandle) -> Result<bool, String> {
-    use tauri_plugin_autostart::ManagerExt;
-    app.autolaunch().is_enabled().map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-fn autostart_set(app: tauri::AppHandle, enabled: bool) -> Result<bool, String> {
-    use tauri_plugin_autostart::ManagerExt;
-    let al = app.autolaunch();
-    if enabled {
-        al.enable().map_err(|e| e.to_string())?;
-    } else {
-        al.disable().map_err(|e| e.to_string())?;
+    #[cfg(desktop)]
+    {
+        use tauri_plugin_autostart::ManagerExt;
+        return app.autolaunch().is_enabled().map_err(|e| e.to_string());
     }
-    al.is_enabled().map_err(|e| e.to_string())
+    #[cfg(mobile)]
+    Ok(false)
 }
 
 #[tauri::command]
-fn open_data_folder() -> Result<(), String> {
-    tauri_plugin_opener::open_path(data_root(), None::<&str>).map_err(|e| e.to_string())
+#[allow(unused_variables)]
+fn autostart_set(app: tauri::AppHandle, enabled: bool) -> Result<bool, String> {
+    #[cfg(desktop)]
+    {
+        use tauri_plugin_autostart::ManagerExt;
+        let al = app.autolaunch();
+        if enabled {
+            al.enable().map_err(|e| e.to_string())?;
+        } else {
+            al.disable().map_err(|e| e.to_string())?;
+        }
+        return al.is_enabled().map_err(|e| e.to_string());
+    }
+    #[cfg(mobile)]
+    Ok(false)
+}
+
+#[tauri::command]
+#[allow(unused_variables)]
+fn open_data_folder(app: tauri::AppHandle) -> Result<(), String> {
+    #[cfg(desktop)]
+    {
+        use tauri_plugin_opener::OpenerExt;
+        return app.opener().open_path(data_root().display().to_string(), None::<&str>).map_err(|e| e.to_string());
+    }
+    #[cfg(mobile)]
+    Err("Not available on this device".into())
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+
+    #[cfg(desktop)]
+    let builder = builder
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             if let Some(w) = app.get_webview_window("main") {
                 let _ = w.unminimize();
@@ -57,12 +108,24 @@ pub fn run() {
                 let _ = w.set_focus();
             }
         }))
-        .plugin(tauri_plugin_notification::init())
-        .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_autostart::init(
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
             Some(vec!["--autostart"]),
-        ))
+        ));
+
+    builder
+        .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_opener::init())
+        .setup(|_app| {
+            #[cfg(mobile)]
+            {
+                use tauri::Manager;
+                if let Ok(dir) = _app.path().app_data_dir() {
+                    let _ = DATA_ROOT.set(dir);
+                }
+            }
+            Ok(())
+        })
         .manage(auth::AuthState::default())
         .invoke_handler(tauri::generate_handler![
             auth::auth_status,
@@ -70,6 +133,8 @@ pub fn run() {
             auth::auth_logout,
             auth::import_client_json,
             calendar::fetch_events,
+            drive::drive_pull,
+            drive::drive_push,
             store::store_read,
             store::store_write,
             store::store_delete,
@@ -77,7 +142,9 @@ pub fn run() {
             store::load_config,
             window::set_window_mode,
             window::set_badge,
+            platform,
             notify,
+            notify_permission,
             autostart_get,
             autostart_set,
             open_data_folder,

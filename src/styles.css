@@ -229,3 +229,28 @@ body.mini #mini.alert { border-color: var(--amber); }
 #mini .l5 .nx.alert { color: var(--amber); }
 #mini .mb { display: flex; gap: 3px; flex: none; }
 #mini .btn { padding: 1px 7px; font-size: 12px; border-radius: 8px; -webkit-app-region: no-drag; app-region: no-drag; }
+
+/* ---------- phone (Android) ---------- */
+body.mobile [data-act="mini"] { display: none; }
+body.mobile #app { padding: max(10px, env(safe-area-inset-top)) 10px max(10px, env(safe-area-inset-bottom)); gap: 10px; }
+@media (max-width: 679px) {
+  .top { grid-template-columns: minmax(0, 1fr); grid-template-areas: "title" "right" "nav" "days"; gap: 8px; }
+  .top-title h1 { font-size: 22px; }
+  .top-right { justify-self: stretch; }
+  .top-right .status { flex: 1 0 100%; }
+  .weeknav { justify-content: space-between; }
+  .weeklabel { flex: 1; }
+  .days { scroll-snap-type: x mandatory; padding-bottom: 2px; }
+  .day { min-width: 64px; flex-direction: column; gap: 0; scroll-snap-align: start; }
+  .now { gap: 10px; padding: 12px; }
+  .ring-wrap { width: 128px; height: 128px; }
+  .cd { font-size: 26px; }
+  .cd-sub { font-size: 12px; margin-top: 3px; }
+  .now .catrow { display: none; }          /* per-category bars stay in the Week tab */
+  .sched { height: auto; max-height: 75vh; }
+  .row { grid-template-columns: 42px 14px minmax(0, 1fr) auto; gap: 0 8px; padding: 0 2px; }
+  .tg { width: 40px; height: 38px; font-size: 17px; }   /* bigger touch targets */
+  .btn.small { padding: 6px 10px; }
+  .scroll { padding: 0 10px 12px; }
+  .menu { right: auto; left: 0; }
+}

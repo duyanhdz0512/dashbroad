@@ -17,7 +17,7 @@ fn valid_segment(s: &str) -> bool {
 fn key_path(key: &str) -> Result<PathBuf, String> {
     let mut parts = key.splitn(2, '/');
     let (ns, id) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""));
-    if !matches!(ns, "days" | "deadlines") || !valid_segment(id) {
+    if !matches!(ns, "days" | "deadlines" | "meta") || !valid_segment(id) {
         return Err(format!("BAD_KEY {key}"));
     }
     Ok(data_dir().join(ns).join(format!("{id}.json")))
@@ -104,6 +104,7 @@ mod tests {
         assert!(key_path("days/2026-12-07").is_ok());
         assert!(key_path("deadlines/abc_1").is_ok());
         assert!(key_path("days/../x").is_err());
+        assert!(key_path("meta/tomb").is_ok());
         assert!(key_path("other/x").is_err());
         assert!(key_path("days/").is_err());
     }

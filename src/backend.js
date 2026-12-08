@@ -23,6 +23,10 @@
       autostartGet: () => inv('autostart_get'),
       autostartSet: (enabled) => inv('autostart_set', { enabled }),
       openDataFolder: () => inv('open_data_folder'),
+      platform: () => inv('platform'),
+      notifyPermission: () => inv('notify_permission'),
+      drivePull: () => inv('drive_pull'),
+      drivePush: (fileId, data) => inv('drive_push', { fileId, data }),
     };
     return;
   }
@@ -99,5 +103,14 @@
     autostartGet: async () => false,
     autostartSet: async (v) => v,
     openDataFolder: async () => {},
+    platform: async () => new URLSearchParams(location.search).get('platform') || 'browser',
+    notifyPermission: async () => true,
+    drivePull: async () => {
+      await delay(100);
+      if (root.MOCK_OFFLINE) throw 'NETWORK: offline';
+      const d = localStorage.getItem('mock-drive');
+      return d ? [{ id: 'f1', data: JSON.parse(d) }] : [];
+    },
+    drivePush: async (id, data) => { localStorage.setItem('mock-drive', JSON.stringify(data)); return 'f1'; },
   };
 })(window);

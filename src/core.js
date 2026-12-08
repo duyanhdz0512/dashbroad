@@ -236,17 +236,68 @@
       type: DL_TYPES.some((t) => t[0] === o.type) ? o.type : 'khac',
       done: !!o.done,
       createdAt: String(o.createdAt || ''),
+      updatedAt: String(o.updatedAt || ''),
     };
   }
   function sortDeadlines(list) {
     return list.slice().sort((a, b) => (a.date + (a.time || '99')).localeCompare(b.date + (b.time || '99')));
   }
 
+  // ---------- sync (Drive) ----------
+  /** JSON with sorted keys, so equal documents give equal strings. */
+  function canon(v) {
+    if (Array.isArray(v)) return '[' + v.map(canon).join(',') + ']';
+    if (v && typeof v === 'object') return '{' + Object.keys(v).sort().map((k) => JSON.stringify(k) + ':' + canon(v[k])).join(',') + '}';
+    return JSON.stringify(v === undefined ? null : v);
+  }
+  const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+  const ID_RE = /^[A-Za-z0-9_-]{1,80}$/;
+  /** a wins over b when its stamp is newer; equal stamps are broken by content so every device picks the same. */
+  function wins(aStamp, a, bStamp, b) {
+    if (aStamp !== bStamp) return aStamp > bStamp;
+    return canon(a) > canon(b);
+  }
+  /**
+   * Merge several sync documents { v, days, deadlines, tomb }.
+   * Days: whole day record, newest updatedAt wins. Deadlines: per id, newest updatedAt (or createdAt) wins.
+   * Deleted deadlines leave a tombstone (id -> ISO time) that beats older copies; tombstones expire after 90 days.
+   */
+  function mergeSync(docs, nowMs) {
+    const out = { v: 1, days: {}, deadlines: {}, tomb: {} };
+    const stamp = (d) => d.updatedAt || d.createdAt || '';
+    for (const doc of docs) {
+      if (!doc || typeof doc !== 'object') continue;
+      for (const [k, raw] of Object.entries(doc.days || {})) {
+        if (!DAY_RE.test(k)) continue;
+        const d = cleanDay(raw), cur = out.days[k];
+        if (!cur || wins(d.updatedAt, d, cur.updatedAt, cur)) out.days[k] = d;
+      }
+      for (const [id, raw] of Object.entries(doc.deadlines || {})) {
+        if (!ID_RE.test(id)) continue;
+        const d = cleanDeadline(id, raw);
+        if (!d) continue;
+        delete d.id;
+        const cur = out.deadlines[id];
+        if (!cur || wins(stamp(d), d, stamp(cur), cur)) out.deadlines[id] = d;
+      }
+      for (const [id, t] of Object.entries(doc.tomb || {})) {
+        if (ID_RE.test(id) && typeof t === 'string' && (!out.tomb[id] || t > out.tomb[id])) out.tomb[id] = t;
+      }
+    }
+    const cutoff = new Date((nowMs || Date.now()) - 90 * DAY).toISOString();
+    for (const [id, t] of Object.entries(out.tomb)) {
+      const d = out.deadlines[id];
+      if (d && stamp(d) <= t) delete out.deadlines[id];
+      if (t < cutoff && !d) delete out.tomb[id];
+    }
+    return out;
+  }
+
   const api = {
     MIN, DAY, STATUSES, DL_TYPES, pad, dayKey, parseDay, addDays, startOfDay, mondayOf, dayDiff,
     fmtHM, fmtDur, fmtHours, fmtCountdown, fmtDayShort, fmtDayLong, fmtRange, weekLabel,
     esc, stripHtml, prepCats, inferCat, cleanTitle, normalize, buildIndex, cleanDay, stats, pct,
-    missed, nowInfo, dlTypeName, dlDaysLeft, dlLabel, dlLevel, cleanDeadline, sortDeadlines,
+    missed, nowInfo, canon, mergeSync, dlTypeName, dlDaysLeft, dlLabel, dlLevel, cleanDeadline, sortDeadlines,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.DashCore = api;

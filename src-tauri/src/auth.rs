@@ -10,10 +10,13 @@ use std::net::TcpListener;
 use std::time::{Duration, Instant};
 use tokio::sync::Mutex;
 
-const SCOPE: &str = "https://www.googleapis.com/auth/calendar.readonly";
+/// Calendar read-only + a private app folder in Drive for syncing ticks between devices.
+const SCOPE: &str = "https://www.googleapis.com/auth/calendar.readonly https://www.googleapis.com/auth/drive.appdata";
 const AUTH_URL: &str = "https://accounts.google.com/o/oauth2/v2/auth";
 const TOKEN_URL: &str = "https://oauth2.googleapis.com/token";
+#[cfg(desktop)]
 const KR_SERVICE: &str = "DailyDashboard";
+#[cfg(desktop)]
 const KR_USER: &str = "google-refresh-token";
 
 /// Error codes understood by the frontend.
@@ -58,8 +61,30 @@ fn token_fallback_path() -> std::path::PathBuf {
     crate::data_root().join(".token")
 }
 
+#[cfg(desktop)]
+fn kr_set(token: &str) -> Result<(), String> {
+    keyring::Entry::new(KR_SERVICE, KR_USER).and_then(|e| e.set_password(token)).map_err(|e| e.to_string())
+}
+#[cfg(desktop)]
+fn kr_get() -> Option<String> {
+    keyring::Entry::new(KR_SERVICE, KR_USER).and_then(|e| e.get_password()).ok()
+}
+#[cfg(desktop)]
+fn kr_clear() {
+    if let Ok(e) = keyring::Entry::new(KR_SERVICE, KR_USER) {
+        let _ = e.delete_credential();
+    }
+}
+// Android/iOS: the token file lives in the app's private storage (sandboxed per app).
+#[cfg(mobile)]
+fn kr_set(_: &str) -> Result<(), String> { Err("no keyring".into()) }
+#[cfg(mobile)]
+fn kr_get() -> Option<String> { None }
+#[cfg(mobile)]
+fn kr_clear() {}
+
 fn save_refresh(token: &str) -> Result<(), String> {
-    match keyring::Entry::new(KR_SERVICE, KR_USER).and_then(|e| e.set_password(token)) {
+    match kr_set(token) {
         Ok(()) => Ok(()),
         Err(e) => {
             // Only used when the OS has no usable credential store (e.g. headless Linux).
@@ -72,7 +97,7 @@ fn save_refresh(token: &str) -> Result<(), String> {
 }
 
 fn load_refresh() -> Option<String> {
-    if let Ok(p) = keyring::Entry::new(KR_SERVICE, KR_USER).and_then(|e| e.get_password()) {
+    if let Some(p) = kr_get() {
         return Some(p);
     }
     if cfg!(windows) {
@@ -82,9 +107,7 @@ fn load_refresh() -> Option<String> {
 }
 
 fn clear_refresh() {
-    if let Ok(e) = keyring::Entry::new(KR_SERVICE, KR_USER) {
-        let _ = e.delete_credential();
-    }
+    kr_clear();
     let _ = std::fs::remove_file(token_fallback_path());
 }
 
@@ -134,7 +157,8 @@ fn http() -> reqwest::Client {
 }
 
 #[tauri::command]
-pub async fn auth_login(state: tauri::State<'_, AuthState>) -> Result<(), String> {
+pub async fn auth_login(app: tauri::AppHandle, state: tauri::State<'_, AuthState>) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
     let client = load_client()?;
     let verifier: String = rand::thread_rng().sample_iter(&Alphanumeric).take(64).map(char::from).collect();
     let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
@@ -155,7 +179,7 @@ pub async fn auth_login(state: tauri::State<'_, AuthState>) -> Result<(), String
         .append_pair("state", &csrf)
         .append_pair("access_type", "offline")
         .append_pair("prompt", "consent");
-    tauri_plugin_opener::open_url(url.as_str(), None::<&str>).map_err(|e| e.to_string())?;
+    app.opener().open_url(url.as_str(), None::<&str>).map_err(|e| e.to_string())?;
 
     let csrf2 = csrf.clone();
     let code = tauri::async_runtime::spawn_blocking(move || wait_for_code(listener, &csrf2))

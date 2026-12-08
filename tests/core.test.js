@@ -91,3 +91,38 @@ test('countdown formats', () => {
   assert.strictEqual(C.fmtDur(90), '1h 30m');
   assert.strictEqual(C.fmtHours(270), '4.5h');
 });
+
+test('mergeSync: newest day wins, both devices converge', () => {
+  const pc = { days: { '2026-12-08': { status: { a: 'done' }, note: 'pc', updatedAt: '2026-12-08T08:00:00.000Z' } } };
+  const phone = { days: { '2026-12-08': { status: { b: 'skip' }, note: 'phone', updatedAt: '2026-12-08T09:00:00.000Z' }, '2026-12-07': { status: { c: 'done' }, note: '', updatedAt: '2026-12-07T20:00:00.000Z' } } };
+  const m1 = C.mergeSync([pc, phone]), m2 = C.mergeSync([phone, pc]);
+  assert.strictEqual(m1.days['2026-12-08'].note, 'phone');
+  assert.strictEqual(m1.days['2026-12-07'].status.c, 'done');
+  assert.strictEqual(C.canon(m1), C.canon(m2));
+});
+
+test('mergeSync: equal stamps resolve the same on every device', () => {
+  const t = '2026-12-08T08:00:00.000Z';
+  const a = { days: { '2026-12-08': { status: { a: 'done' }, note: '', updatedAt: t } } };
+  const b = { days: { '2026-12-08': { status: { b: 'done' }, note: '', updatedAt: t } } };
+  assert.strictEqual(C.canon(C.mergeSync([a, b])), C.canon(C.mergeSync([b, a])));
+});
+
+test('mergeSync: deadline tombstones beat older copies, newer edits survive', () => {
+  const now = Date.parse('2026-12-08T10:00:00Z');
+  const dl = (u, extra) => Object.assign({ title: 'X', date: '2026-12-10', time: '', type: 'thi', done: false, createdAt: '2026-12-01T00:00:00.000Z', updatedAt: u }, extra);
+  const pc = { deadlines: { d1: dl('2026-12-05T00:00:00.000Z'), d2: dl('2026-12-05T00:00:00.000Z') }, tomb: {} };
+  const phone = { deadlines: { d2: dl('2026-12-08T09:00:00.000Z', { done: true }) }, tomb: { d1: '2026-12-07T00:00:00.000Z', d2: '2026-12-06T00:00:00.000Z' } };
+  const m = C.mergeSync([pc, phone], now);
+  assert.ok(!m.deadlines.d1, 'deleted on phone');
+  assert.strictEqual(m.deadlines.d2.done, true, 'edited after tombstone');
+  const old = C.mergeSync([{ tomb: { z: '2026-01-01T00:00:00.000Z' } }], now);
+  assert.deepStrictEqual(old.tomb, {});
+});
+
+test('mergeSync ignores junk', () => {
+  const m = C.mergeSync([null, { days: { '../x': {}, '2026-12-08': { status: { a: 'bad' } } }, deadlines: { 'a b': {} } }]);
+  assert.deepStrictEqual(Object.keys(m.days), ['2026-12-08']);
+  assert.deepStrictEqual(m.days['2026-12-08'].status, {});
+  assert.deepStrictEqual(m.deadlines, {});
+});

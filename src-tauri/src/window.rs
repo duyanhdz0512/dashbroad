@@ -1,15 +1,30 @@
 //! Window modes (normal / mini widget) and the taskbar overlay badge.
 
-use tauri::{LogicalSize, PhysicalPosition, WebviewWindow};
+use tauri::WebviewWindow;
+#[cfg(desktop)]
+use tauri::{LogicalSize, PhysicalPosition};
 
+#[cfg(desktop)]
 const MINI_W: f64 = 290.0;
+#[cfg(desktop)]
 const MINI_H: f64 = 138.0;
+#[cfg(desktop)]
 const MARGIN: f64 = 10.0;
 
 /// mode: "mini" | "normal"; corner: "br" | "bl" | "tr" | "tl".
 /// Everything is changed on the live window, so no reload is needed.
+/// No-op on mobile, where there is a single full-screen window.
 #[tauri::command]
+#[allow(unused_variables)]
 pub fn set_window_mode(window: WebviewWindow, mode: String, corner: Option<String>) -> Result<(), String> {
+    #[cfg(mobile)]
+    return Ok(());
+    #[cfg(desktop)]
+    set_mode_desktop(window, mode, corner)
+}
+
+#[cfg(desktop)]
+fn set_mode_desktop(window: WebviewWindow, mode: String, corner: Option<String>) -> Result<(), String> {
     let e = |x: tauri::Error| x.to_string();
     if mode == "mini" {
         let _ = window.unmaximize();
@@ -31,6 +46,7 @@ pub fn set_window_mode(window: WebviewWindow, mode: String, corner: Option<Strin
     Ok(())
 }
 
+#[cfg(desktop)]
 fn place_corner(window: &WebviewWindow, corner: &str) -> Result<(), String> {
     let mon = window
         .current_monitor()

@@ -31,6 +31,9 @@
     autostart: false,
     dark: window.matchMedia('(prefers-color-scheme: dark)').matches,
     noteState: '',
+    tomb: {},             // deleted deadline id -> ISO time (for sync)
+    sync: { at: 0, err: '' },
+    mobile: false,
   };
   const now = () => new Date();
   const todayKey = () => C.dayKey(now());
@@ -58,6 +61,8 @@
       else if (k.startsWith('dash-tk-')) S.days[k.slice(8)] = C.cleanDay(lsGet(k));
     }
     S.deadlines = (lsGet('dash-dl', []) || []).map((d) => C.cleanDeadline(d.id, d)).filter(Boolean);
+    S.tomb = lsGet('dash-tomb', {}) || {};
+    S.sync.at = +(LS.getItem('dash-sync-at') || 0);
     rebuildIndex();
     const at = Math.max(0, ...Object.values(S.weeks).map((w) => w.at || 0));
     if (at) setStatus('Saved copy ' + C.fmtHM(new Date(at)) + ' · updating…');
@@ -99,6 +104,7 @@
     d.updatedAt = new Date().toISOString();
     lsSet('dash-tk-' + day, d);
     enqueue('days/' + day, d);
+    scheduleSync();
   }
   const statusOf = (e) => (S.days[e.day] && S.days[e.day].status[e.id]) || '';
 
@@ -111,6 +117,71 @@
   }
   function saveDeadlines() {
     lsSet('dash-dl', S.deadlines);
+  }
+  function touchDeadline(d) {
+    d.updatedAt = new Date().toISOString();
+    saveDeadlines(); enqueue('deadlines/' + d.id, stripId(d)); scheduleSync();
+  }
+
+  // ---------------------------------------------------------------- Drive sync
+  // One JSON file in the user's Drive appDataFolder. Merge rules live in core.js (mergeSync).
+  let syncing = false, syncTimer = 0;
+  function scheduleSync(ms) {
+    clearTimeout(syncTimer);
+    syncTimer = setTimeout(syncNow, ms == null ? 4000 : ms);
+  }
+  function localDoc() {
+    const deadlines = {};
+    for (const d of S.deadlines) deadlines[d.id] = stripId(d);
+    const days = {};
+    for (const [k, v] of Object.entries(S.days)) if (v.updatedAt) days[k] = v;
+    return { v: 1, days, deadlines, tomb: S.tomb };
+  }
+  function applyMerged(m) {
+    let changed = false;
+    for (const [k, v] of Object.entries(m.days)) {
+      const cur = S.days[k];
+      if (cur && C.canon(cur) === C.canon(v)) continue;
+      S.days[k] = v; lsSet('dash-tk-' + k, v); enqueue('days/' + k, v); changed = true;
+      if (k === noteDay && !noteTimer && $('noteTa') && document.activeElement !== $('noteTa')) $('noteTa').value = v.note || '';
+    }
+    const next = [];
+    for (const [id, v] of Object.entries(m.deadlines)) {
+      const d = C.cleanDeadline(id, v); if (!d) continue;
+      const cur = S.deadlines.find((x) => x.id === id);
+      if (!cur || C.canon(stripId(cur)) !== C.canon(stripId(d))) { enqueue('deadlines/' + id, stripId(d)); changed = true; }
+      next.push(d);
+    }
+    for (const d of S.deadlines) if (!m.deadlines[d.id]) { enqueue('deadlines/' + d.id, null); changed = true; }
+    S.deadlines = next; saveDeadlines();
+    if (C.canon(S.tomb) !== C.canon(m.tomb)) { S.tomb = m.tomb; lsSet('dash-tomb', S.tomb); enqueue('meta/tomb', S.tomb); }
+    if (changed) render();
+  }
+  async function syncNow() {
+    clearTimeout(syncTimer); syncTimer = 0;
+    if (syncing || !S.auth.has_client || !S.auth.signed_in) return;
+    syncing = true;
+    try {
+      commitNote();
+      const remotes = await B.drivePull();
+      const merged = C.mergeSync([localDoc()].concat(remotes.map((r) => r.data)), Date.now());
+      applyMerged(merged);
+      const target = remotes[0];
+      if (!target || remotes.length > 1 || C.canon(target.data) !== C.canon(merged)) {
+        await B.drivePush(target ? target.id : null, merged);
+      }
+      S.sync = { at: Date.now(), err: '' };
+      LS.setItem('dash-sync-at', String(S.sync.at));
+      if (S.status.text.startsWith('Sync')) setStatus(okStatus());
+    } catch (e) {
+      e = String(e);
+      S.sync.err = e;
+      if (e.includes('NEED_SCOPE')) setStatus('Sync needs Drive permission – sign in again', true, 'reconnect');
+      else if (e.includes('NEED_AUTH')) handleFetchError(e);
+      // Network errors: stay quiet, retry on the next timer.
+    }
+    syncing = false;
+    render();
   }
 
   // ---------------------------------------------------------------- data loading
@@ -201,6 +272,8 @@
         const d = C.cleanDeadline(key.slice(10), val); if (d) dls.push(d);
       }
       S.deadlines = dls; saveDeadlines();
+      const tomb = await B.read('meta/tomb').catch(() => null);
+      if (tomb && typeof tomb === 'object') { S.tomb = Object.assign({}, tomb, S.tomb); lsSet('dash-tomb', S.tomb); }
     } catch (e) {
       setStatus('Could not read saved data (' + String(e).slice(0, 30) + ')', true);
     }
@@ -477,11 +550,13 @@
     m.hidden = !S.menuOpen;
     if (!S.menuOpen) return;
     setHTML(m, `
-      <button class="btn" data-act="autostart">${S.autostart ? '✓ ' : ''}Start with Windows</button>
+      ${S.mobile ? '' : `<button class="btn" data-act="autostart">${S.autostart ? '✓ ' : ''}Start with Windows</button>`}
+      <button class="btn" data-act="sync">Sync now${S.sync.at ? ` <span class="mute">· last ${C.fmtHM(new Date(S.sync.at))}</span>` : ''}</button>
+      ${S.sync.err && !S.sync.err.startsWith('NETWORK') ? `<div class="red" style="font-size:12px">Sync: ${esc(S.sync.err.slice(0, 80))}</div>` : ''}
       <button class="btn" data-act="login">${S.auth.signed_in ? 'Reconnect Google Calendar' : 'Sign in to Google Calendar'}</button>
       ${S.auth.signed_in ? '<button class="btn" data-act="logout">Sign out</button>' : ''}
       <button class="btn" data-act="setup">Google client setup…</button>
-      <button class="btn" data-act="folder">Open data folder (config.json)</button>
+      ${S.mobile ? '' : '<button class="btn" data-act="folder">Open data folder (config.json)</button>'}
       ${B.mock ? '<div class="mute" style="font-size:12px">Preview mode: sample data</div>' : ''}`);
   }
   function showSetup() {
@@ -524,6 +599,7 @@
       $('setup').hidden = true;
       setStatus('Signed in · loading…');
       await refreshDue(true);
+      syncNow();
     } catch (e) {
       setStatus('Sign-in failed: ' + String(e).slice(0, 80), true, 'reconnect');
     }
@@ -628,7 +704,8 @@
   }
   function stopTicking() { clearInterval(tickTimer); tickTimer = 0; }
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) stopTicking(); else { renderNow(); startTicking(); }
+    if (document.hidden) { stopTicking(); commitNote(); if (syncTimer) syncNow(); }
+    else { renderNow(); startTicking(); refreshDue(false); if (Date.now() - S.sync.at > 60000) syncNow(); }
   });
 
   // ---------------------------------------------------------------- reminders
@@ -702,14 +779,19 @@
     'week-next': () => shiftWeek(1),
     'week-now': () => shiftWeek(0),
     day: (el) => selectDay(el.dataset.day),
-    refresh: () => { setStatus('Updating…'); refreshDue(true); },
+    refresh: () => { setStatus('Updating…'); refreshDue(true); syncNow(); },
+    sync: () => { S.menuOpen = false; syncNow(); },
     reminders: async () => {
       S.reminders = !S.reminders;
+      if (S.reminders) {
+        const ok = await B.notifyPermission().catch(() => false);
+        if (!ok) { S.reminders = false; setStatus('Notifications are blocked for this app', true); render(); return; }
+      }
       LS.setItem('dash-rem', S.reminders ? '1' : '0');
       if (S.reminders) B.notify('Reminders on', 'You will be notified 5 minutes before each block.').catch((e) => setStatus('Notifications: ' + e, true));
       render();
     },
-    mini: () => setMode('mini'),
+    mini: () => { if (!S.mobile) setMode('mini'); },
     expand: () => setMode('normal'),
     corner: async () => {
       const order = ['br', 'bl', 'tl', 'tr'];
@@ -742,14 +824,15 @@
     'dl-showdone': () => { S.showDone = !S.showDone; renderNow(); },
     'dl-done': (el) => {
       const d = S.deadlines.find((x) => x.id === el.dataset.id); if (!d) return;
-      d.done = !d.done; saveDeadlines(); enqueue('deadlines/' + d.id, stripId(d)); renderNow();
+      d.done = !d.done; touchDeadline(d); renderNow();
     },
     'dl-del': (el) => {
       const id = el.dataset.id;
       if (S.confirmDel !== id) { S.confirmDel = id; renderNow(); return; }
       S.confirmDel = null;
       S.deadlines = S.deadlines.filter((x) => x.id !== id);
-      saveDeadlines(); enqueue('deadlines/' + id, null); renderNow();
+      S.tomb[id] = new Date().toISOString(); lsSet('dash-tomb', S.tomb); enqueue('meta/tomb', S.tomb);
+      saveDeadlines(); enqueue('deadlines/' + id, null); scheduleSync(); renderNow();
     },
   };
   function stripId(d) { const { id, ...rest } = d; return rest; }
@@ -763,7 +846,7 @@
     const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
     const d = C.cleanDeadline(id, { title, date: f.get('date'), time: f.get('time'), type: f.get('type'), done: false, createdAt: new Date().toISOString() });
     if (!d) return;
-    S.deadlines.push(d); saveDeadlines(); enqueue('deadlines/' + id, stripId(d));
+    S.deadlines.push(d); touchDeadline(d);
     ev.target.reset();
     renderNow();
   });
@@ -781,6 +864,8 @@
   }
   document.addEventListener('pointerdown', (ev) => {
     if (ev.button !== 0) return;
+    // Touch: a pointerdown may be the start of a scroll, so taps go through 'click' instead.
+    if (ev.pointerType === 'touch') return;
     const el = ev.target.closest('[data-act]');
     if (!el) {
       if (S.menuOpen && !ev.target.closest('#menu')) { S.menuOpen = false; render(); }
@@ -813,13 +898,21 @@
   if (S.mode === 'mini') B.setMode('mini', S.corner).catch(() => {});
 
   (async function boot() {
+    try {
+      const os = await B.platform();
+      S.mobile = os === 'android' || os === 'ios';
+      document.body.classList.toggle('mobile', S.mobile);
+      if (S.mobile && S.mode === 'mini') { S.mode = 'normal'; LS.setItem('dash-mode', 'normal'); renderNow(); }
+    } catch (_) {}
     await loadStore();
     try { S.auth = await B.authStatus(); } catch (_) {}
     if (!S.auth.has_client) { setStatus('Google Calendar not set up', true); showSetup(); }
     else if (!S.auth.signed_in) setStatus('Google Calendar needs to reconnect', true, 'reconnect');
     else await refreshDue(false).then(() => { if (!S.status.err) setStatus(okStatus()); });
+    syncNow();
+    setInterval(syncNow, 3 * 60000);
     // Enable start-with-Windows once, on first run.
-    if (!LS.getItem('dash-autostart-init')) {
+    if (!S.mobile && !LS.getItem('dash-autostart-init')) {
       LS.setItem('dash-autostart-init', '1');
       B.autostartSet(true).then((v) => { S.autostart = v; }).catch(() => {});
     }
