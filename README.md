@@ -16,7 +16,7 @@ Stack: Tauri 2 (desktop + Android), HTML/CSS/JS thuần (không framework, khôn
 
 Bấm nút thu nhỏ (—) hoặc **Mini mode**: cửa sổ biến thành widget nhỏ ở góc màn hình, vài giây sau **thu gọn thành một vạch mảnh (8 px) dính sát mép màn hình** ngay cạnh góc đó. Màu vạch là màu loại việc đang làm, phần tô màu là thời gian còn lại.
 
-- **Gọi lại, không cần bấm:** đẩy chuột hẳn sang mép màn hình chỗ vạch đó (chuột dừng ở mép nên rất dễ trúng). Rê chuột lên widget thì nó không thu lại, rời chuột ra thì vài giây sau thu gọn tiếp.
+- **Gọi lại, không cần bấm:** đẩy chuột hẳn sang mép màn hình chỗ vạch đó (chuột dừng ở mép nên rất dễ trúng). Rê chuột lên widget thì nó không thu lại, **rời chuột ra khoảng 1,5 giây sau là thu gọn tiếp** (app tự theo dõi vị trí chuột, không phụ thuộc cửa sổ có nhận focus hay không).
 - **Phím tắt:** `Ctrl+Alt+D` ở bất kỳ đâu để mở/thu widget. Đổi phím trong `config.json` (`"hotkey"`, để trống để tắt), khởi động lại app.
 - **Tự hiện:** 5 phút trước mỗi khối (nếu bật reminders) và khi một khối vừa hết giờ chưa đánh dấu (vạch chuyển cam).
 - **Thời gian chờ:** ⚙ → **Widget hides after** (3 / 5 / 10 / 30 giây / never).

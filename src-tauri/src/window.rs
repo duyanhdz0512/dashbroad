@@ -37,7 +37,9 @@ fn set_mode_desktop(window: WebviewWindow, mode: String, corner: Option<String>)
         place_corner(&window, corner.as_deref().unwrap_or("br"))?;
         // Clicks still work, but popping up never steals focus from what the user is typing in.
         let _ = window.set_focusable(false);
+        MINI_ACTIVE.store(true, Ordering::SeqCst);
     } else {
+        MINI_ACTIVE.store(false, Ordering::SeqCst);
         let _ = window.set_focusable(true);
         window.set_always_on_top(false).map_err(e)?;
         window.set_decorations(true).map_err(e)?;
@@ -125,4 +127,43 @@ pub fn mini_collapse(window: WebviewWindow, collapsed: bool, corner: String) -> 
         window.set_position(PhysicalPosition::new(x, y)).map_err(|e| e.to_string())?;
     }
     Ok(())
+}
+
+// ---------------- hover tracking ----------------
+// DOM mouseenter/mouseleave are unreliable on a non-focusable, always-on-top window that resizes under
+// the cursor (Windows reported: mouseleave never fired). So Rust polls the cursor and tells the frontend.
+
+#[cfg(desktop)]
+use std::sync::atomic::{AtomicBool, Ordering};
+#[cfg(desktop)]
+static MINI_ACTIVE: AtomicBool = AtomicBool::new(false);
+
+/// Called once from setup. Emits "mini-hover" (bool) whenever the cursor enters or leaves the widget.
+#[cfg(desktop)]
+pub fn start_hover_watcher(app: tauri::AppHandle) {
+    use tauri::{Emitter, Manager};
+    std::thread::spawn(move || {
+        let mut last: Option<bool> = None;
+        loop {
+            std::thread::sleep(std::time::Duration::from_millis(120));
+            if !MINI_ACTIVE.load(Ordering::SeqCst) {
+                last = None;
+                continue;
+            }
+            let Some(w) = app.get_webview_window("main") else { continue };
+            let (Ok(cur), Ok(pos), Ok(size)) = (w.cursor_position(), w.outer_position(), w.outer_size()) else { continue };
+            // The expanded widget sits MARGIN px from the screen edge while the cursor that opened it rests
+            // on the edge: count a small slack around it as "inside" so it does not collapse under a resting mouse.
+            let scale = w.scale_factor().unwrap_or(1.0);
+            let slack = if size.width as f64 > 50.0 * scale { (MARGIN + 6.0) * scale } else { 0.0 };
+            let inside = cur.x >= pos.x as f64 - slack
+                && cur.x < (pos.x + size.width as i32) as f64 + slack
+                && cur.y >= pos.y as f64 - slack
+                && cur.y < (pos.y + size.height as i32) as f64 + slack;
+            if last != Some(inside) {
+                last = Some(inside);
+                let _ = app.emit("mini-hover", inside);
+            }
+        }
+    });
 }

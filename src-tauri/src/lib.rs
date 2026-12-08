@@ -247,6 +247,7 @@ pub fn run() {
             {
                 build_tray(_app)?;
                 register_hotkey(_app);
+                window::start_hover_watcher(_app.handle().clone());
             }
             #[cfg(mobile)]
             {

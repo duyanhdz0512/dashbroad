@@ -743,12 +743,24 @@
     renderNow();
     scheduleMiniHide(extraMs);
   }
-  $('mini').addEventListener('mouseenter', () => {
+  // Hover comes from two sources: DOM events and the Rust cursor watcher ("mini-hover"), because on
+  // Windows mouseleave does not fire reliably on this non-focusable always-on-top window.
+  const LEAVE_HIDE_MS = 1500;   // after the mouse leaves, collapse again quickly
+  function miniEnter() {
+    if (miniHover) return;
     miniHover = true; clearTimeout(hideTimer);
     // Short dwell so brushing past the screen edge does not pop it open.
     if (S.miniHidden) dwellTimer = setTimeout(() => { if (miniHover) peekMini(); }, 150);
-  });
-  $('mini').addEventListener('mouseleave', () => { miniHover = false; clearTimeout(dwellTimer); scheduleMiniHide(); });
+  }
+  function miniLeave() {
+    if (!miniHover) return;
+    miniHover = false; clearTimeout(dwellTimer);
+    if (S.mode !== 'mini' || S.miniHidden || !S.autoHide) return;
+    clearTimeout(hideTimer);
+    hideTimer = setTimeout(() => { if (S.mode === 'mini' && !miniHover) collapseMini(); }, Math.min(LEAVE_HIDE_MS, S.autoHide * 1000));
+  }
+  $('mini').addEventListener('mouseenter', miniEnter);
+  $('mini').addEventListener('mouseleave', miniLeave);
 
   // ---------------------------------------------------------------- per-second tick (text only)
   let lastMinute = -1, lastSig = '';
@@ -1006,6 +1018,7 @@
   if (B.on) {
     B.on('minimize-requested', () => setMode('mini'));      // minimise button → widget, which then hides itself
     B.on('tray-click', () => { if (S.mode === 'mini') peekMini(); });
+    B.on('mini-hover', (inside) => { if (S.mode === 'mini') (inside ? miniEnter : miniLeave)(); });
     B.on('hotkey', () => {                                       // global hotkey: toggle the widget
       if (S.mode !== 'mini') setMode('mini');
       else if (S.miniHidden) peekMini();
