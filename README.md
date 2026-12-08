@@ -12,11 +12,15 @@ Stack: Tauri 2 (desktop + Android), HTML/CSS/JS thuần (không framework, khôn
 2. Chạy file cài đặt. Bộ cài chưa ký số nên Windows SmartScreen sẽ cảnh báo: bấm **More info → Run anyway**.
 3. Lần đầu mở, app hiện hộp **Connect Google Calendar**. Làm theo mục dưới đây.
 
-## Ẩn xuống khay hệ thống (bản PC)
+## Thu nhỏ: widget tự ẩn (bản PC)
 
-Bấm **Hide** hoặc nút thu nhỏ (—) thì cửa sổ biến mất hẳn, không còn nút trên taskbar. App vẫn chạy dưới khay hệ thống (góc phải taskbar, có thể nằm trong mũi tên ^): nhắc giờ, đồng bộ vẫn chạy, rê chuột lên icon thấy số khối còn lại hôm nay. Bấm icon để mở lại. Chuột phải → **Quit** để thoát hẳn. Nút ✕ vẫn thoát app như thường.
+Bấm nút thu nhỏ (—) hoặc **Mini mode**: cửa sổ biến thành widget nhỏ ở góc màn hình, hiện vài giây rồi **tự ẩn hẳn**.
 
-Widget nhỏ luôn nổi cũ vẫn còn: ⚙ → bật **Mini widget instead of hiding**, khi đó nút **Hide** đổi thành **Mini mode**.
+- **Gọi lại widget:** đưa chuột vào đúng góc màn hình nơi widget ở (mặc định góc dưới phải, ngay trên đồng hồ), hoặc bấm icon app ở khay hệ thống. Rê chuột lên widget thì nó không ẩn, rời chuột ra thì vài giây sau ẩn tiếp.
+- **Tự hiện:** 5 phút trước mỗi khối (nếu đã bật reminders) và khi một khối vừa hết giờ mà chưa đánh dấu ("Time's up").
+- **Thời gian chờ:** ⚙ → **Widget hides after** (bấm để đổi: 3 / 5 / 10 / 30 giây / never). Chọn *never* thì widget luôn hiện như bản cũ.
+- **Về cửa sổ đầy đủ:** nút **Expand** trên widget, hoặc chuột phải icon ở khay → **Show Daily Dashboard**. Chuột phải → **Quit** để thoát hẳn.
+- Widget hiện lên không giành focus, nên đang gõ chữ ở app khác vẫn gõ tiếp được.
 
 ## Tự cập nhật (bản PC)
 

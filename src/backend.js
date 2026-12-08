@@ -31,6 +31,9 @@
       updateInstall: () => inv('update_install'),
       appVersion: () => inv('app_version'),
       hideToTray: () => inv('hide_to_tray'),
+      miniHide: (corner) => inv('mini_hide', { corner }),
+      miniShow: () => inv('mini_show'),
+      on: (event, cb) => T.event.listen(event, (e) => cb(e.payload)),
       setTrayTooltip: (text) => inv('set_tray_tooltip', { text }),
     };
     return;
@@ -121,6 +124,9 @@
     updateInstall: async () => { root.MOCK_UPDATED = true; },
     appVersion: async () => '0.0.0-preview',
     hideToTray: async () => { root.MOCK_HIDDEN = (root.MOCK_HIDDEN || 0) + 1; },
+    miniHide: async () => { root.MOCK_MINI_HIDDEN = true; },
+    miniShow: async () => { root.MOCK_MINI_HIDDEN = false; },
+    on: async (event, cb) => { (root.MOCK_LISTENERS = root.MOCK_LISTENERS || {})[event] = cb; },
     setTrayTooltip: async (t) => { root.MOCK_TOOLTIP = t; },
   };
 })(window);

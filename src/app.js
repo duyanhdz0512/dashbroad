@@ -18,7 +18,8 @@
     weekMon: C.mondayOf(new Date()),
     tab: LS.getItem('dash-tab') || 'missed',
     mode: LS.getItem('dash-mode') || 'normal',
-    widget: LS.getItem('dash-widget') === '1',   // opt-in: always-on-top mini widget instead of hiding to tray
+    autoHide: LS.getItem('dash-autohide') == null ? 5 : +LS.getItem('dash-autohide'),  // seconds before the widget hides itself; 0 = never
+    miniHidden: false,
     corner: LS.getItem('dash-corner') || 'br',
     reminders: LS.getItem('dash-rem') === '1',
     status: { text: '', err: false, action: '' },
@@ -374,9 +375,7 @@
         `<div class="bar"><i style="width:${C.pct(st.done, st.plan)}%"></i></div></button>`;
     }
     setHTML($('days'), h);
-    const mb = $('miniBtn');
-    mb.textContent = S.widget ? 'Mini mode' : 'Hide';
-    mb.title = S.widget ? 'Small always-on-top widget' : 'Hide to the system tray (click the tray icon to open again)';
+    $('miniBtn').title = S.autoHide ? `Small widget in the corner; hides itself after ${S.autoHide} s` : 'Small always-on-top widget';
     const rb = $('remBtn');
     rb.textContent = S.reminders ? 'Reminders on' : 'Turn on reminders';
     rb.classList.toggle('on', S.reminders);
@@ -597,7 +596,7 @@
       <button class="btn" data-act="login">${S.auth.signed_in ? 'Reconnect Google Calendar' : 'Sign in to Google Calendar'}</button>
       ${S.auth.signed_in ? '<button class="btn" data-act="logout">Sign out</button>' : ''}
       <button class="btn" data-act="setup">Google client setup…</button>
-      ${S.mobile ? '' : `<button class="btn" data-act="widget" role="switch" aria-checked="${S.widget}">Mini widget instead of hiding <span class="toggle${S.widget ? ' on' : ''}"></span></button>`}
+      ${S.mobile ? '' : `<button class="btn" data-act="autohide" title="Click to change">Widget hides after <b>${S.autoHide ? S.autoHide + ' s' : 'never'}</b></button>`}
       ${S.mobile ? '' : '<button class="btn" data-act="folder">Open data folder (config.json)</button>'}
       ${S.mobile ? '' : `<button class="btn" data-act="update-check">Check for updates${S.version ? ` <span class="mute">· v${esc(S.version)}</span>` : ''}</button>`}
       ${B.mock ? '<div class="mute" style="font-size:12px">Preview mode: sample data</div>' : ''}`);
@@ -659,6 +658,7 @@
     for (const e of evs) if (e.cat.progress && !statusOf(e) && e.end <= n && n - e.end < 30 * 60000) hit = e;
     return hit;
   }
+  let lastUpId = '';
   function renderMini() {
     const n = now(), tk = todayKey(), evs = dayEvs(tk);
     const { cur, next } = C.nowInfo(evs, n);
@@ -672,6 +672,7 @@
       right = `<span class="right">Today ${C.fmtHours(st.done)} / ${C.fmtHours(st.plan)}</span>`;
     }
     const up = timesUp(evs, n);
+    if (up && up.id !== lastUpId) { lastUpId = up.id; if (S.miniHidden) setTimeout(() => peekMini(10000), 0); }
     const color = cur ? colorOf(cur.cat) : 'var(--now)';
     let l5;
     if (up) {
@@ -697,11 +698,37 @@
   }
 
   async function setMode(mode) {
+    if (mode === 'mini') commitNote();
     S.mode = mode; LS.setItem('dash-mode', mode);
+    S.miniHidden = false; clearTimeout(hideTimer);
     renderNow();
     try { await B.setMode(mode, S.corner); } catch (e) { setStatus('Window: ' + e, true); }
     if (mode === 'normal') { lastScrollKey = ''; renderNow(); }
+    else scheduleMiniHide();
   }
+
+  // ---------------------------------------------------------------- widget auto-hide
+  // Widget shows, then hides itself after S.autoHide seconds unless the mouse is on it.
+  // It comes back when the mouse reaches its screen corner (watched in Rust), on a tray click,
+  // or by itself for reminders and "Time's up".
+  let hideTimer = 0, miniHover = false;
+  function scheduleMiniHide(extraMs) {
+    clearTimeout(hideTimer);
+    if (S.mode !== 'mini' || !S.autoHide || miniHover) return;
+    hideTimer = setTimeout(() => {
+      if (S.mode !== 'mini' || miniHover) return;
+      S.miniHidden = true;
+      B.miniHide(S.corner).catch(() => {});
+    }, S.autoHide * 1000 + (extraMs || 0));
+  }
+  function peekMini(extraMs) {
+    if (S.mode !== 'mini') return;
+    if (S.miniHidden) { S.miniHidden = false; B.miniShow().catch(() => {}); }
+    renderNow();
+    scheduleMiniHide(extraMs);
+  }
+  $('mini').addEventListener('mouseenter', () => { miniHover = true; clearTimeout(hideTimer); });
+  $('mini').addEventListener('mouseleave', () => { miniHover = false; scheduleMiniHide(); });
 
   // ---------------------------------------------------------------- per-second tick (text only)
   let lastMinute = -1, lastSig = '';
@@ -772,7 +799,7 @@
         B.notify("Time's up: " + e.title, 'Done? Tap ✓ in the app.').catch(() => {});
       }
     }
-    if (count) lsSet(key, Array.from(sent));
+    if (count) { lsSet(key, Array.from(sent)); peekMini(10000); }
   }
 
   // ---------------------------------------------------------------- taskbar badge
@@ -835,18 +862,11 @@
       if (S.reminders) B.notify('Reminders on', 'You will be notified 5 minutes before each block.').catch((e) => setStatus('Notifications: ' + e, true));
       render();
     },
-    mini: () => {
-      if (S.mobile) return;
-      if (S.widget) { setMode('mini'); return; }
-      commitNote();
-      B.hideToTray().catch(() => {});
-      if (!LS.getItem('dash-tray-hint')) {
-        LS.setItem('dash-tray-hint', '1');
-        B.notify('Daily Dashboard is still running', 'Reminders keep working. Click the tray icon to open it again.').catch(() => {});
-      }
-    },
-    widget: () => {
-      S.widget = !S.widget; LS.setItem('dash-widget', S.widget ? '1' : '0');
+    mini: () => { if (!S.mobile) setMode('mini'); },
+    autohide: () => {
+      const steps = [3, 5, 10, 30, 0];
+      S.autoHide = steps[(steps.indexOf(S.autoHide) + 1) % steps.length];
+      LS.setItem('dash-autohide', String(S.autoHide));
       render();
     },
     expand: () => setMode('normal'),
@@ -855,6 +875,7 @@
       S.corner = order[(order.indexOf(S.corner) + 1) % 4];
       LS.setItem('dash-corner', S.corner);
       try { await B.setMode('mini', S.corner); } catch (_) {}
+      scheduleMiniHide();
     },
     menu: () => { S.menuOpen = !S.menuOpen; if (S.menuOpen) B.autostartGet().then((v) => { S.autostart = v; render(); }).catch(() => {}); render(); },
     autostart: async () => {
@@ -957,11 +978,16 @@
   // ---------------------------------------------------------------- boot
   const t0 = performance.now();
   loadCache();
-  if (S.mode === 'mini' && !S.widget) { S.mode = 'normal'; LS.setItem('dash-mode', 'normal'); }
   renderNow();
   window.__firstPaintMs = performance.now() - t0;
   startTicking();
-  if (S.mode === 'mini') B.setMode('mini', S.corner).catch(() => {});
+  if (S.mode === 'mini') B.setMode('mini', S.corner).then(() => scheduleMiniHide()).catch(() => {});
+  if (B.on) {
+    B.on('minimize-requested', () => setMode('mini'));      // minimise button → widget, which then hides itself
+    B.on('mini-peek', () => { S.miniHidden = false; renderNow(); scheduleMiniHide(); });  // mouse hit the hot corner
+    B.on('tray-click', () => { if (S.mode === 'mini') { S.miniHidden = false; renderNow(); scheduleMiniHide(); } });
+    B.on('tray-open', () => { if (S.mode === 'mini') setMode('normal'); });
+  }
 
   (async function boot() {
     try {

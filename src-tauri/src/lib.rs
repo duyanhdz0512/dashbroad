@@ -179,13 +179,17 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, ev| match ev.id.as_ref() {
-            "show" => show_main(app),
+            "show" => {
+                show_main(app);
+                let _ = tauri::Emitter::emit(app, "tray-open", ());
+            }
             "quit" => app.exit(0),
             _ => {}
         })
         .on_tray_icon_event(|tray, ev| {
             if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = ev {
                 show_main(tray.app_handle());
+                let _ = tauri::Emitter::emit(tray.app_handle(), "tray-click", ());
             }
         });
     if let Some(icon) = app.default_window_icon() {
@@ -213,7 +217,10 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .setup(|_app| {
             #[cfg(desktop)]
-            build_tray(_app)?;
+            {
+                build_tray(_app)?;
+                window::start_peek_watcher(_app.handle().clone());
+            }
             #[cfg(mobile)]
             {
                 use tauri::Manager;
@@ -223,12 +230,12 @@ pub fn run() {
             }
             Ok(())
         })
-        // Minimising hides the window to the tray instead of leaving a taskbar button.
+        // Minimising turns the window into the mini widget (which then auto-hides); the frontend does the switch.
         .on_window_event(|_window, _event| {
             #[cfg(desktop)]
             if let tauri::WindowEvent::Resized(_) = _event {
                 if _window.is_minimized().unwrap_or(false) {
-                    let _ = _window.hide();
+                    let _ = tauri::Emitter::emit(_window, "minimize-requested", ());
                 }
             }
         })
@@ -258,6 +265,8 @@ pub fn run() {
             update_install,
             app_version,
             hide_to_tray,
+            window::mini_hide,
+            window::mini_show,
             set_tray_tooltip,
         ])
         .run(tauri::generate_context!())
