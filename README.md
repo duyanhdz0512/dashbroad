@@ -1,8 +1,10 @@
 # Daily Dashboard
 
-App desktop Windows theo dõi lịch trong ngày từ Google Calendar: đánh dấu Done/Skip, tab Missed 14 ngày, deadline, ghi chú theo ngày, widget nhỏ luôn nổi ở góc màn hình, nhắc giờ bằng thông báo hệ thống.
+App Windows và Android theo dõi lịch trong ngày từ Google Calendar: đánh dấu Done/Skip, tab Missed 14 ngày, deadline, ghi chú theo ngày, widget nhỏ luôn nổi ở góc màn hình, nhắc giờ bằng thông báo hệ thống.
 
-Stack: Tauri 2, HTML/CSS/JS thuần (không framework, không web font), backend Rust gọi Google Calendar API v3 (chỉ đọc).
+Dấu tick, ghi chú và deadline đồng bộ giữa PC và điện thoại qua một file ẩn trong Google Drive của bạn.
+
+Stack: Tauri 2 (desktop + Android), HTML/CSS/JS thuần (không framework, không web font), backend Rust gọi Google Calendar API v3 (chỉ đọc).
 
 ## Cài đặt
 
@@ -16,7 +18,8 @@ Stack: Tauri 2, HTML/CSS/JS thuần (không framework, không web font), backend
 2. **APIs & Services → Library**, tìm **Google Calendar API**, bấm **Enable**.
 3. **APIs & Services → OAuth consent screen** (giao diện mới gọi là **Google Auth Platform**):
    - User type: **External**. Điền tên app, email hỗ trợ.
-   - **Data access / Scopes**: thêm `https://www.googleapis.com/auth/calendar.readonly`.
+   - **Data access / Scopes**: thêm `https://www.googleapis.com/auth/calendar.readonly` và `https://www.googleapis.com/auth/drive.appdata`.
+     `drive.appdata` chỉ cho app đọc/ghi một thư mục ẩn của riêng nó trong Drive, không thấy file nào khác của bạn.
    - **Audience**: bấm **Publish app** để chuyển sang **In production**.
      Nếu để ở **Testing**, Google sẽ huỷ đăng nhập sau 7 ngày và app sẽ báo "Google Calendar needs to reconnect" mỗi tuần.
      Ở chế độ In production nhưng chưa xác minh, lúc đăng nhập Google hiện cảnh báo "Google hasn't verified this app": bấm **Advanced → Go to … (unsafe)**. App của chính bạn nên việc này an toàn.
@@ -24,6 +27,31 @@ Stack: Tauri 2, HTML/CSS/JS thuần (không framework, không web font), backend
 5. Trong app: **Choose client JSON…** chọn file vừa tải, rồi **Sign in with Google**. Trình duyệt mở ra, đăng nhập, xong quay lại app.
 
 Refresh token lưu trong **Windows Credential Manager** (mục `DailyDashboard`), không lưu ra file.
+
+## Cài trên Android
+
+1. Tab **Actions**, lần chạy `build` mới nhất, tải artifact `DailyDashboard-android` (file `DailyDashboard-android-arm64.apk`, cho điện thoại ARM 64-bit, tức gần như mọi máy từ 2017 trở lại đây).
+2. Mở file APK trên điện thoại, cho phép "cài ứng dụng không rõ nguồn gốc" khi được hỏi.
+3. Trong app: ⚙ → **Google client setup…**, chọn cùng file client JSON đã dùng cho bản PC (chép file sang điện thoại), rồi **Sign in with Google**. Trình duyệt mở ra, đăng nhập xong thì **tự quay lại app** (Android không tự chuyển về).
+
+Trên Android không có Mini mode, badge taskbar và tự mở khi bật máy.
+
+**Cập nhật bản mới:** nếu repo chưa có secret ký APK, mỗi lần CI build dùng một khoá ký khác, nên Android sẽ không cho cài đè. Khi đó gỡ bản cũ rồi cài bản mới. Dữ liệu không mất vì đã đồng bộ lên Drive (chỉ phải chọn lại client JSON và đăng nhập lại).
+Muốn cài đè được, tạo một khoá ký cố định (cần JDK):
+
+```bash
+keytool -genkeypair -keystore dd.jks -alias dd -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Daily Dashboard"
+base64 -w0 dd.jks   # Windows PowerShell: [Convert]::ToBase64String([IO.File]::ReadAllBytes("dd.jks"))
+```
+
+rồi thêm 3 secret ở **Settings → Secrets and variables → Actions** của repo: `ANDROID_KEYSTORE_BASE64` (chuỗi base64 ở trên), `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` (`dd`). Giữ file `dd.jks` cẩn thận.
+
+## Đồng bộ PC ↔ điện thoại
+
+- Dữ liệu nằm trong file `daily-dashboard-sync.json` ở thư mục ẩn **appDataFolder** của Google Drive (không hiện trong drive.google.com).
+- App đồng bộ khi mở, 4 giây sau mỗi lần bấm, mỗi 3 phút, khi bấm Refresh, và khi mở lại app trên điện thoại. ⚙ → **Sync now** để đồng bộ ngay.
+- Gộp theo **từng ngày**: nếu cùng một ngày bị sửa trên cả hai máy trước khi kịp đồng bộ, bản sửa sau cùng thắng và bản kia mất. Deadline gộp theo từng deadline; deadline đã xoá để lại dấu xoá 90 ngày để không "sống lại".
+- Ai đã đăng nhập bản PC trước khi có tính năng này sẽ thấy "Sync needs Drive permission – sign in again": bấm **Reconnect** và đồng ý thêm quyền Drive.
 
 ## Dữ liệu nằm ở đâu
 
@@ -48,6 +76,12 @@ cargo test --manifest-path src-tauri/Cargo.toml
 ```
 
 Mở `src/index.html` qua một static server bất kỳ (ví dụ `python -m http.server` trong thư mục `src`) sẽ chạy ở **chế độ xem trước** với dữ liệu mẫu, không cần Tauri hay Google.
+
+## Giới hạn đã biết
+
+- **Nhắc giờ trên Android chỉ chạy khi app đang mở** (hoặc vừa ở nền). Android tắt app chạy nền nên vòng kiểm tra 10 giây ngừng. Cách sửa đúng là đặt lịch thông báo trước với hệ thống, để làm ở bước sau.
+- **Widget màn hình chính trên Android chưa có.** Phải viết bằng Kotlin (AppWidget) riêng, không dùng lại được giao diện web.
+- Đăng nhập Google trên Android dùng chung cách của bản PC (OAuth client loại Desktop, redirect về `127.0.0.1`). Cách này chưa được thử trên máy thật. Nếu Google từ chối, phải chuyển sang OAuth client loại Android và viết thêm plugin Kotlin.
 
 ## Khác với đặc tả gốc
 
