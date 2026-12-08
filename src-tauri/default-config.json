@@ -1,0 +1,17 @@
+{
+  "_help": "Edit this file to change categories or calendars. Restart the app after editing. 'emoji' is matched against the start of the event title. 'needsLocation': true/false restricts the match by whether the event has a location. 'progress': false excludes the category from progress and done buttons.",
+  "calendars": ["primary"],
+  "categories": [
+    { "emoji": "🎓", "needsLocation": true,  "name": "Class",      "color": "#2f6bff" },
+    { "emoji": "🎓", "needsLocation": false, "name": "Coursework", "color": "#6b97ff" },
+    { "emoji": "🔬", "name": "Residency", "color": "#e6261f" },
+    { "emoji": "💼", "name": "Intern",    "color": "#f5a700" },
+    { "emoji": "🧪", "name": "Research",  "color": "#8a5cf0" },
+    { "emoji": "🗣️", "name": "English",   "color": "#10a45d" },
+    { "emoji": "🛵", "name": "Be shift",  "color": "#1b2129", "colorDark": "#d5dbe3" },
+    { "emoji": "🏊", "name": "Swim",      "color": "#0aa6c2" },
+    { "emoji": "📋", "name": "Review",    "color": "#8b97a5" },
+    { "emoji": "🌿", "name": "Free",      "color": "#8b97a5", "progress": false },
+    { "emoji": "",   "name": "Other",     "color": "#8b97a5" }
+  ]
+}
